@@ -9,13 +9,13 @@
 Panels are found automatically, every page zooms from panel to panel, and your comics folder is read in place.<br>
 Android app or web app. No account, no uploads, nothing leaves your phone.
 
-[![Open the app](https://img.shields.io/badge/open-the%20app-ffb020?style=flat-square)](https://kpourush.github.io/panel-reader/)
-[![Tests and deploy](https://img.shields.io/github/actions/workflow/status/KPourush/panel-reader/pages.yml?label=tests%20%2B%20deploy&style=flat-square)](https://github.com/KPourush/panel-reader/actions/workflows/pages.yml)
-![PWA](https://img.shields.io/badge/PWA-works%20offline-5a0fc8?style=flat-square)
-![Android](https://img.shields.io/badge/Android-8.0%2B-3ddc84?style=flat-square)
-![Formats](https://img.shields.io/badge/formats-CBZ%20%C2%B7%20CBR-3ddc84?style=flat-square)
+[![Android build](https://img.shields.io/github/actions/workflow/status/KPourush/panel-reader/android.yml?label=android%20build&style=flat-square&logo=android&logoColor=white)](https://github.com/KPourush/panel-reader/actions/workflows/android.yml)
+[![Web app](https://img.shields.io/github/actions/workflow/status/KPourush/panel-reader/pages.yml?label=web%20app&style=flat-square)](https://github.com/KPourush/panel-reader/actions/workflows/pages.yml)
+![Android 8.0+](https://img.shields.io/badge/android-8.0%2B-3ddc84?style=flat-square)
+![Formats](https://img.shields.io/badge/formats-CBZ%20%C2%B7%20CBR-ffb020?style=flat-square)
+![Offline](https://img.shields.io/badge/no%20account-offline-5a0fc8?style=flat-square)
 
-**[kpourush.github.io/panel-reader](https://kpourush.github.io/panel-reader/)**
+**[Get the Android app](#android-app-recommended)** &nbsp;·&nbsp; **[Open the web app](https://kpourush.github.io/panel-reader/)**
 
 [Install](#install) · [Highlights](#highlights) · [How panels are found](#how-panels-are-found) · [Known limits](#known-limits) · [Development](#development)
 
@@ -23,12 +23,10 @@ Android app or web app. No account, no uploads, nothing leaves your phone.
 
 ---
 
-<div align="center">
-<img src=".github/assets/series.png" width="250" alt="A series with its volumes">&nbsp;&nbsp;
-<img src=".github/assets/reader.png" width="250" alt="Reading one panel">&nbsp;&nbsp;
-<img src=".github/assets/editor.png" width="250" alt="Fixing panels by hand">
-<br><sub>Screenshots use generated test pages.</sub>
-</div>
+<p align="center">
+<img src=".github/assets/android.png" width="100%" alt="Android app: library, series page, panel view and panel editor">
+<br><sub>Android app. Screenshots use generated test pages.</sub>
+</p>
 
 ## Why
 
@@ -92,11 +90,22 @@ The app keeps access to that folder for good: no reconnecting, and new volumes s
 
 ### Web app
 
+<details>
+<summary><b>Use it in the browser instead</b></summary>
+
+<p align="center">
+<img src=".github/assets/series.png" width="200" alt="Web app: series">&nbsp;
+<img src=".github/assets/reader.png" width="200" alt="Web app: reading one panel">&nbsp;
+<img src=".github/assets/editor.png" width="200" alt="Web app: fixing panels">
+</p>
+
 1. Open **[kpourush.github.io/panel-reader](https://kpourush.github.io/panel-reader/)** in Chrome on Android.
 2. ⋮ menu → **Install app** (or **Add to Home screen**).
 3. Tap **Link folder** and pick your comics folder.
 
 Android Chrome forgets folder access when the tab is closed. If you see **Reconnect folder**, tap it once to keep reading. Your progress and panel fixes are kept either way.
+
+</details>
 
 <details>
 <summary><b>Other ways to add comics</b></summary>
