@@ -197,6 +197,20 @@ function mangaStack(): PageSpec {
   return { name: 'manga-stack', rtl: true, canvas: cv, truth, kind: 'panels' };
 }
 
+/** Two panels on white paper at the top, a big panel bleeding off the left, right and bottom edges. */
+function mixedBleed(): PageSpec {
+  const w = 1000, h = 1500;
+  const rnd = mulberry32(13);
+  const cv = new Canvas(w, h, WHITE);
+  const a = rectPoly(50, 50, 488, 560), b = rectPoly(512, 50, 950, 560);
+  const bleed = rectPoly(0, 590, w, h);
+  drawPanel(cv, a, 'ink', rnd);
+  drawPanel(cv, b, 'ink', rnd);
+  drawPanel(cv, bleed, 'color', rnd);
+  cv.noise(6, rnd);
+  return { name: 'mixed-bleed', rtl: false, canvas: cv, truth: [a, b, bleed].map((p) => bounds(p, w, h)), kind: 'panels' };
+}
+
 export function allPages(): PageSpec[] {
   return [
     simple('grid-2x3', 1000, 1500, [2, 2, 2], 'color', 1),
@@ -211,5 +225,6 @@ export function allPages(): PageSpec[] {
     mangaStack(),
     simple('large-2x2', 1600, 2400, [2, 2], 'color', 10),
     simple('landscape-3x2', 1500, 1000, [3, 3], 'color', 12),
+    mixedBleed(),
   ];
 }

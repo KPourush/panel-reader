@@ -49,12 +49,21 @@ export function toGrey(img: RgbaImage, targetLongSide: number): Grey {
   return { w, h, g };
 }
 
-/** Median grey of the border band and the fraction of band pixels within tolerance of it. */
-export function estimateGutter(grey: Grey, band: number, tol: number): { level: number; agreement: number } {
+export type GutterMode = 'full' | 'partial' | 'none';
+
+/**
+ * Gutter colour from the outer border band.
+ *  - 'full': most of the border is one colour (the median), the usual case; any colour works.
+ *  - 'partial': the border is mixed (art bleeds off some edges), but a good share of it is
+ *    near-white or near-black paper; that paper colour is the gutter.
+ *  - 'none': no gutter colour found.
+ */
+export function estimateGutter(grey: Grey, p: Params): { level: number; agreement: number; mode: GutterMode } {
   const { w, h, g } = grey;
+  const tol = p.gutterTolerance;
   const hist = new Int32Array(256);
   let total = 0;
-  const b = Math.max(1, Math.min(band, Math.floor(Math.min(w, h) / 4)));
+  const b = Math.max(1, Math.min(p.borderBand, Math.floor(Math.min(w, h) / 4)));
   for (let y = 0; y < h; y++) {
     for (let x = 0; x < w; x++) {
       if (x < b || y < b || x >= w - b || y >= h - b) {
@@ -63,18 +72,32 @@ export function estimateGutter(grey: Grey, band: number, tol: number): { level: 
       }
     }
   }
-  let acc = 0;
-  let level = 0;
-  for (let v = 0; v < 256; v++) {
-    acc += hist[v];
-    if (acc * 2 >= total) {
-      level = v;
-      break;
-    }
-  }
+  if (total === 0) return { level: 0, agreement: 0, mode: 'none' };
+  const level = medianOf(hist, 0, 255);
   let agree = 0;
   for (let v = Math.max(0, level - tol); v <= Math.min(255, level + tol); v++) agree += hist[v];
-  return { level, agreement: total > 0 ? agree / total : 0 };
+  if (agree / total >= p.minBorderAgreement) return { level, agreement: agree / total, mode: 'full' };
+  let white = 0, black = 0;
+  for (let v = p.paperLevel; v < 256; v++) white += hist[v];
+  for (let v = 0; v <= 255 - p.paperLevel; v++) black += hist[v];
+  const useWhite = white >= black;
+  const frac = (useWhite ? white : black) / total;
+  if (frac >= p.minPartialAgreement) {
+    const lv = useWhite ? medianOf(hist, p.paperLevel, 255) : medianOf(hist, 0, 255 - p.paperLevel);
+    return { level: lv, agreement: frac, mode: 'partial' };
+  }
+  return { level, agreement: agree / total, mode: 'none' };
+}
+
+function medianOf(hist: Int32Array, lo: number, hi: number): number {
+  let n = 0;
+  for (let v = lo; v <= hi; v++) n += hist[v];
+  let acc = 0;
+  for (let v = lo; v <= hi; v++) {
+    acc += hist[v];
+    if (acc * 2 >= n) return v;
+  }
+  return hi;
 }
 
 /** Binary dilation with a (2r+1)^2 square; outside the image counts as 0. */
@@ -289,6 +312,48 @@ function blobQuad(labels: Int32Array, w: number, h: number, b: Blob): Quad {
   return normaliseQuad(norm);
 }
 
+function insideQuad(q: Quad, x: number, y: number): boolean {
+  let c = false;
+  for (let i = 0, j = 3; i < 4; j = i++) {
+    const a = q[i], b = q[j];
+    if ((a[1] > y) !== (b[1] > y) && x < ((b[0] - a[0]) * (y - a[1])) / (b[1] - a[1]) + a[0]) c = !c;
+  }
+  return c;
+}
+
+/** Largest pairwise overlap, as a fraction of the smaller quad, sampled on a 100x100 grid. */
+export function maxOverlap(quads: Quad[]): number {
+  const N = 100;
+  const counts = new Int32Array(quads.length);
+  const pair = new Int32Array(quads.length * quads.length);
+  const hit: number[] = [];
+  for (let gy = 0; gy < N; gy++) {
+    for (let gx = 0; gx < N; gx++) {
+      const x = (gx + 0.5) / N, y = (gy + 0.5) / N;
+      hit.length = 0;
+      for (let i = 0; i < quads.length; i++) if (insideQuad(quads[i], x, y)) { counts[i]++; hit.push(i); }
+      for (let a = 0; a < hit.length; a++) for (let b = a + 1; b < hit.length; b++) pair[hit[a] * quads.length + hit[b]]++;
+    }
+  }
+  let worst = 0;
+  for (let i = 0; i < quads.length; i++) {
+    for (let j = i + 1; j < quads.length; j++) {
+      const m = Math.min(counts[i], counts[j]);
+      if (m > 0) worst = Math.max(worst, pair[i * quads.length + j] / m);
+    }
+  }
+  return worst;
+}
+
+function quadArea(q: Quad): number {
+  let s = 0;
+  for (let i = 0; i < 4; i++) {
+    const a = q[i], b = q[(i + 1) % 4];
+    s += a[0] * b[1] - b[0] * a[1];
+  }
+  return s / 2;
+}
+
 function clamp01(v: number): number {
   return v < 0 ? 0 : v > 1 ? 1 : v;
 }
@@ -299,8 +364,8 @@ export function detectRegions(img: RgbaImage, params: Partial<Params> = {}): Det
   const grey = toGrey(img, p.targetLongSide);
   const { w, h, g } = grey;
   const full = rectQuad(0, 0, 1, 1);
-  const gut = estimateGutter(grey, p.borderBand, p.gutterTolerance);
-  if (gut.agreement < p.minBorderAgreement) return { quads: [full], kind: 'no-gutter', gutter: gut.level };
+  const gut = estimateGutter(grey, p);
+  if (gut.mode === 'none') return { quads: [full], kind: 'no-gutter', gutter: gut.level };
 
   const content = new Uint8Array(w * h);
   for (let i = 0; i < w * h; i++) content[i] = Math.abs(g[i] - gut.level) > p.gutterTolerance ? 1 : 0;
@@ -363,7 +428,18 @@ export function detectRegions(img: RgbaImage, params: Partial<Params> = {}): Det
       return { quads: [blobQuad(labels, w, h, b)], kind: 'splash', gutter: gut.level };
     }
   }
-  return { quads: big.map((b) => blobQuad(labels, w, h, b)), kind: 'panels', gutter: gut.level };
+  const quads = big.map((b) => blobQuad(labels, w, h, b));
+  if (gut.mode === 'partial') {
+    // On a mixed page the "gutter" may really be white/black areas of the art. Only trust the
+    // result if it is several solid, panel-like blobs; otherwise show the whole page.
+    if (big.length < 2) return { quads: [full], kind: 'no-gutter', gutter: gut.level };
+    for (let i = 0; i < big.length; i++) {
+      const qa = Math.abs(quadArea(quads[i])) * w * h;
+      if (qa <= 0 || big[i].area / qa < p.minPartialSolidity) return { quads: [full], kind: 'no-gutter', gutter: gut.level };
+    }
+    if (maxOverlap(quads) > p.maxPartialOverlap) return { quads: [full], kind: 'no-gutter', gutter: gut.level };
+  }
+  return { quads, kind: 'panels', gutter: gut.level };
 }
 
 /** Image pixels in, quads in reading order out. */

@@ -78,7 +78,7 @@ export function Reader({ id, onBack, onOpenComic }: { id: string; onBack: (serie
   async function pageUrl(c: Comic, p: number): Promise<string> {
     let u = urls.current.get(p);
     if (!u) {
-      u = URL.createObjectURL(await pageBlob(c.id, c.pages[p]));
+      u = URL.createObjectURL(await pageBlob(c, c.pages[p]));
       urls.current.set(p, u);
     }
     return u;

@@ -2,6 +2,18 @@ import { useEffect, useMemo, useState } from 'preact/hooks';
 import type { Comic, Series } from '../lib/db.ts';
 import { continueVolume, deleteComic, deleteSeries, loadSeries, progressOf, STATUS } from '../lib/library.ts';
 import { useCoverUrls } from './useCoverUrls.ts';
+import { folderAccess, reconnect } from '../lib/linked.ts';
+
+function FolderReconnect({ onDone }: { onDone: () => void }) {
+  const [need, setNeed] = useState(false);
+  useEffect(() => { folderAccess().then((f) => setNeed(f.access === 'prompt')); }, []);
+  if (!need) return null;
+  return (
+    <button class="btn primary wide" onClick={async () => { if (await reconnect()) { setNeed(false); onDone(); } }}>
+      Reconnect folder to read
+    </button>
+  );
+}
 
 export function SeriesView({ id, onBack, onOpenComic }: { id: string; onBack: () => void; onOpenComic: (id: string) => void }) {
   const [data, setData] = useState<{ series: Series; volumes: Comic[] } | null | undefined>(undefined);
@@ -46,6 +58,7 @@ export function SeriesView({ id, onBack, onOpenComic }: { id: string; onBack: ()
       {s.description && (
         <p class={`desc ${more ? 'open' : ''}`} onClick={() => setMore(!more)}>{s.description}</p>
       )}
+      <FolderReconnect onDone={refresh} />
       <ul class="volumes">
         {volumes.map((v) => (
           <li key={v.id} data-testid="volume">
@@ -58,7 +71,7 @@ export function SeriesView({ id, onBack, onOpenComic }: { id: string; onBack: ()
               </div>
             </button>
             <button class="icon" aria-label={`Delete ${v.title}`} onClick={async () => {
-              if (!confirm(`Delete “${v.title}” from this device?`)) return;
+              if (!confirm(v.linked ? `Remove “${v.title}” from the library? The file stays on the phone.` : `Delete “${v.title}” from this device?`)) return;
               await deleteComic(v.id);
               refresh();
             }}>🗑</button>
@@ -66,7 +79,7 @@ export function SeriesView({ id, onBack, onOpenComic }: { id: string; onBack: ()
         ))}
       </ul>
       <button class="btn danger" onClick={async () => {
-        if (!confirm(`Delete “${s.title}” and all ${volumes.length} volume(s) from this device?`)) return;
+        if (!confirm(`Remove “${s.title}” and its ${volumes.length} volume(s) from the library?${volumes.some((v) => v.linked) ? ' Files in your linked folder stay on the phone.' : ''}`)) return;
         await deleteSeries(s.id);
         onBack();
       }}>Delete series</button>

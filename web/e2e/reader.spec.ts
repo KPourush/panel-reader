@@ -179,23 +179,58 @@ test('rejects a file that is not an archive, with a plain message', async ({ pag
   await expect(page.getByTestId('comic')).toHaveCount(0);
 });
 
-test('imports a Mihon local-source folder as series and rolls into the next volume', async ({ page }) => {
-  const { mkdtempSync, mkdirSync, writeFileSync } = await import('node:fs');
-  const { tmpdir } = await import('node:os');
-  const root = join(mkdtempSync(join(tmpdir(), 'mihon-')), 'Comics');
-  const a = join(root, 'Test Series'), b = join(root, 'Other Series');
-  mkdirSync(a, { recursive: true }); mkdirSync(b, { recursive: true });
-  writeFileSync(join(root, '.nomedia'), '');
-  writeFileSync(join(a, 'details.json'), JSON.stringify({ title: 'Test Series Deluxe', author: 'A. Writer', artist: 'Various', description: 'Synthetic pages only.', genre: ['Test'], status: '2' }));
-  writeFileSync(join(a, 'cover.png'), fx('splash'));
-  writeFileSync(join(a, 'Vol. 01.cbz'), zipSync({ '001.png': fx('grid-2x3'), '002.png': fx('bubbles') }, { level: 0 }));
-  writeFileSync(join(a, 'Vol. 02.cbz'), zipSync({ '001.png': fx('rows-mixed') }, { level: 6 })); // deflated entries
-  writeFileSync(join(b, 'Vol. 1.cbz'), zipSync({ 'x.png': fx('splash') }, { level: 0 }));
+function mihonFolder(): Record<string, Uint8Array> {
+  return {
+    '.nomedia': new Uint8Array(0),
+    'Test Series/details.json': new TextEncoder().encode(JSON.stringify({ title: 'Test Series Deluxe', author: 'A. Writer', artist: 'Various', description: 'Synthetic pages only.', genre: ['Test'], status: '2' })),
+    'Test Series/cover.png': fx('splash'),
+    'Test Series/Vol. 01.cbz': zipSync({ '001.png': fx('grid-2x3'), '002.png': fx('bubbles') }, { level: 0 }),
+    'Test Series/Vol. 02.cbz': zipSync({ '001.png': fx('rows-mixed') }, { level: 6 }), // deflated entries
+    'Other Series/Vol. 1.cbz': zipSync({ 'x.png': fx('splash') }, { level: 0 }),
+  };
+}
 
+/**
+ * Stand-in for Chrome's folder picker: an OPFS folder filled with the test files. Permission can be
+ * flipped to "prompt" with localStorage.perm, like Android Chrome forgetting it between sessions.
+ */
+async function mockPicker(page: Page) {
+  await page.addInitScript(() => {
+    (window as unknown as { showDirectoryPicker: () => Promise<FileSystemDirectoryHandle> }).showDirectoryPicker = async () =>
+      (await navigator.storage.getDirectory()).getDirectoryHandle('Comics', { create: true });
+    const proto = FileSystemHandle.prototype as unknown as Record<string, unknown>;
+    proto.queryPermission = async () => localStorage.getItem('perm') ?? 'granted';
+    proto.requestPermission = async () => { localStorage.setItem('perm', 'granted'); return 'granted'; };
+  });
   await page.goto('./');
-  await page.getByTestId('import-folder').setInputFiles(root);
-  await expect(page.getByTestId('import-result')).toContainText('Imported 3');
+  const files = Object.entries(mihonFolder()).map(([path, data]) => ({ path, b64: Buffer.from(data).toString('base64') }));
+  await page.evaluate(async (files) => {
+    const root = await (await navigator.storage.getDirectory()).getDirectoryHandle('Comics', { create: true });
+    for (const f of files) {
+      const parts = f.path.split('/');
+      let dir = root;
+      for (const p of parts.slice(0, -1)) dir = await dir.getDirectoryHandle(p, { create: true });
+      const w = await (await dir.getFileHandle(parts[parts.length - 1], { create: true })).createWritable();
+      await w.write(Uint8Array.from(atob(f.b64), (c) => c.charCodeAt(0)));
+      await w.close();
+    }
+  }, files);
+}
+
+test('links a Mihon local-source folder in place and rolls into the next volume', async ({ page }) => {
+  await mockPicker(page);
+  await page.getByRole('button', { name: 'Link folder' }).click();
+  await expect(page.getByTestId('import-result')).toContainText('Added 3');
+  await expect(page.getByTestId('folder')).toContainText('nothing copied');
   await expect(page.getByTestId('series')).toHaveCount(2);
+  // nothing was copied into app storage
+  const copied = await page.evaluate(async () => {
+    const root = await navigator.storage.getDirectory();
+    let n = 0;
+    try { for await (const _ of (await root.getDirectoryHandle('comics')).values()) n++; } catch { /* no comics dir */ }
+    return n;
+  });
+  expect(copied).toBe(0);
 
   await page.getByRole('button', { name: 'Open Test Series Deluxe' }).click();
   await expect(page.getByTestId('volume')).toHaveCount(2);
@@ -213,18 +248,45 @@ test('imports a Mihon local-source folder as series and rolls into the next volu
   const vol1 = page.url();
   await page.keyboard.press('ArrowRight');
   await expect(page).not.toHaveURL(vol1);
-  await expect(reader(page)).toHaveAttribute('data-panels', '6'); // Vol. 02 = rows-mixed
+  await expect(reader(page)).toHaveAttribute('data-panels', '6'); // Vol. 02 = rows-mixed, deflated
   await expectAt(page, 0, 0);
 
-  // back goes to the series; Vol. 01 shows as read, Continue points at Vol. 02
   const vp = page.viewportSize()!;
   await page.mouse.click(vp.width / 2, vp.height / 2);
   await page.getByRole('button', { name: 'Back' }).click();
   await expect(page.getByTestId('volume').first()).toContainText('page 2 of 2');
   await expect(page.getByRole('button', { name: 'Continue Vol. 02' })).toBeVisible();
 
-  // importing the same folder again skips what is already there
+  // Rescan finds nothing new
   await page.getByRole('button', { name: 'Back' }).click();
+  await page.getByRole('button', { name: 'Rescan' }).click();
+  await expect(page.getByTestId('import-result')).toContainText('3 already in the library');
+
+  // next session: Android Chrome has forgotten the permission
+  await page.evaluate(() => localStorage.setItem('perm', 'prompt'));
+  await page.reload();
+  await page.getByRole('button', { name: 'Reconnect folder' }).click();
+  await expect(page.getByRole('button', { name: 'Rescan' })).toBeVisible();
+  await page.getByRole('button', { name: 'Open Test Series Deluxe' }).click();
+  await page.getByRole('button', { name: 'Continue Vol. 02' }).click();
+  await expect(reader(page)).toHaveAttribute('data-panels', '6');
+});
+
+test('without a folder picker, + Folder copies a Mihon folder into app storage', async ({ page }) => {
+  await page.addInitScript(() => { delete (window as unknown as { showDirectoryPicker?: unknown }).showDirectoryPicker; });
+  const { mkdtempSync, mkdirSync, writeFileSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { dirname } = await import('node:path');
+  const root = join(mkdtempSync(join(tmpdir(), 'mihon-')), 'Comics');
+  for (const [p, data] of Object.entries(mihonFolder())) {
+    mkdirSync(dirname(join(root, p)), { recursive: true });
+    writeFileSync(join(root, p), data);
+  }
+  await page.goto('./');
   await page.getByTestId('import-folder').setInputFiles(root);
-  await expect(page.getByTestId('import-result')).toContainText('skipped 3');
+  await expect(page.getByTestId('import-result')).toContainText('Added 3');
+  await expect(page.getByTestId('series')).toHaveCount(2);
+  await page.getByRole('button', { name: 'Open Test Series Deluxe' }).click();
+  await page.getByRole('button', { name: 'Start Vol. 01' }).click();
+  await expect(reader(page)).toHaveAttribute('data-panels', '6');
 });

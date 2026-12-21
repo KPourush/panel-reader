@@ -1,6 +1,6 @@
 /** Minimal promise wrapper around IndexedDB. Stores: comics, detections, overrides, settings. */
 import type { Quad, PageKind } from '../detect/types.ts';
-import type { PageRef } from './pages.ts';
+import type { LinkedSource, PageRef } from './pages.ts';
 
 export type Dir = 'ltr' | 'rtl';
 
@@ -26,6 +26,8 @@ export interface Comic {
   format: string;
   /** Pages in reading order. */
   pages: PageRef[];
+  /** Set when the CBZ is read in place from the linked device folder (nothing copied). */
+  linked?: LinkedSource;
   cover: Blob | null;
   addedAt: number;
   lastReadAt: number;

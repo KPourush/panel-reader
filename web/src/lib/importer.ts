@@ -17,7 +17,7 @@ import { readZipIndex, ZipError } from './zip.ts';
 
 export { ImportError };
 
-const ARCHIVE_RE = /\.(cbz|cbr|cb7|zip|rar|7z)$/i;
+export const ARCHIVE_RE = /\.(cbz|cbr|cb7|zip|rar|7z)$/i;
 const COVER_RE = /^cover\.(jpe?g|png|webp)$/i;
 
 export type Progress = (text: string) => void;
@@ -26,13 +26,13 @@ function newId(): string {
   return Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 }
 
-function stripExt(name: string): string {
+export function stripExt(name: string): string {
   return name.replace(ARCHIVE_RE, '').replace(/_+/g, ' ').trim() || name;
 }
 
 const gb = (n: number) => `${(n / 1e9).toFixed(n < 1e9 ? 2 : 1)} GB`;
 
-async function makeThumb(blob: Blob): Promise<Blob | null> {
+export async function makeThumb(blob: Blob): Promise<Blob | null> {
   try {
     const bmp = await createImageBitmap(blob, { resizeWidth: 320, resizeQuality: 'medium' });
     const c = new OffscreenCanvas(bmp.width, bmp.height);
@@ -102,7 +102,7 @@ export async function importComic(file: File, seriesId: string | null, onProgres
         onProgress(`extracting page ${i + 1}/${n}`);
       });
     }
-    const cover = await makeThumb(await pageBlob(id, pages[0]));
+    const cover = await makeThumb(await pageBlob({ id }, pages[0]));
     const comic: Comic = {
       id,
       seriesId,
@@ -131,7 +131,7 @@ export async function importComic(file: File, seriesId: string | null, onProgres
 
 interface MihonDetails { title?: string; author?: string; artist?: string; description?: string; genre?: string[] | string; status?: string | number }
 
-async function upsertSeries(folder: string, files: File[]): Promise<Series> {
+export async function upsertSeries(folder: string, files: File[], titleFallback = folder): Promise<Series> {
   const existing = await get<Series>('series', folder);
   const detailsFile = files.find((f) => f.name.toLowerCase() === 'details.json');
   const coverFile = files.find((f) => COVER_RE.test(f.name));
@@ -141,7 +141,7 @@ async function upsertSeries(folder: string, files: File[]): Promise<Series> {
   }
   const s: Series = {
     id: folder,
-    title: d.title?.trim() || existing?.title || folder,
+    title: d.title?.trim() || existing?.title || titleFallback,
     author: d.author ?? existing?.author,
     artist: d.artist ?? existing?.artist,
     description: d.description ?? existing?.description,

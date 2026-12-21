@@ -1,4 +1,5 @@
 import { render } from 'preact';
+import './lib/linked.ts'; // registers the linked-folder handle provider before any page is read
 import { App } from './ui/App.tsx';
 import './styles.css';
 

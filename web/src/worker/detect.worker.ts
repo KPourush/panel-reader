@@ -1,15 +1,13 @@
 /// <reference lib="webworker" />
-/** Runs panel detection off the main thread. Reads the page straight from OPFS. */
+/** Runs panel detection off the main thread. Gets the page image as a Blob. */
 import { detectRegions } from '../detect/detector.ts';
 import { DEFAULT_PARAMS } from '../detect/types.ts';
-import { pageBlob, type PageRef } from '../lib/pages.ts';
 
-interface Req { id: number; comicId: string; ref: PageRef }
+interface Req { id: number; blob: Blob }
 
 self.onmessage = async (e: MessageEvent<Req>) => {
-  const { id, comicId, ref } = e.data;
+  const { id, blob } = e.data;
   try {
-    const blob = await pageBlob(comicId, ref);
     const bmp = await createImageBitmap(blob);
     // Let the browser do the heavy downscale; the detector's own box filter then has little left to do.
     const long = Math.max(bmp.width, bmp.height);

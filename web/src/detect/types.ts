@@ -21,7 +21,7 @@ export interface Detection {
 }
 
 /** Bump when detection output changes, to invalidate cached results. */
-export const DETECTOR_VERSION = 1;
+export const DETECTOR_VERSION = 2;
 
 export interface Params {
   /** Long side of the working image, in px. */
@@ -32,6 +32,17 @@ export interface Params {
   gutterTolerance: number;
   /** Fraction of border pixels that must match the gutter colour, otherwise the page has no gutter. */
   minBorderAgreement: number;
+  /**
+   * Mixed pages (some panels on a white/black gutter, others bleeding off the edge): if at least this
+   * fraction of the border is near-white (or near-black), use that as the gutter instead.
+   */
+  minPartialAgreement: number;
+  /** Grey level at or above which a border pixel counts as near-white (and at or below 255 minus it, near-black). */
+  paperLevel: number;
+  /** On mixed pages every panel must fill at least this fraction of its quad, otherwise the page is treated as having no gutter. */
+  minPartialSolidity: number;
+  /** On mixed pages no two panels may overlap by more than this fraction of the smaller one. */
+  maxPartialOverlap: number;
   /** Morphological close radius in px (closes gaps up to 2*r in panel borders). */
   closeRadius: number;
   /** Blobs smaller than this fraction of the page are not panels. */
@@ -55,6 +66,10 @@ export const DEFAULT_PARAMS: Params = {
   borderBand: 4,
   gutterTolerance: 48,
   minBorderAgreement: 0.6,
+  minPartialAgreement: 0.2,
+  paperLevel: 200,
+  minPartialSolidity: 0.7,
+  maxPartialOverlap: 0.15,
   closeRadius: 2,
   minPanelFraction: 0.015,
   touchFraction: 0.01,

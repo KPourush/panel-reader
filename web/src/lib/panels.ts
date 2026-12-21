@@ -1,7 +1,7 @@
 /** Panels for a page: user override if saved, else cached detection, else run the worker. */
 import { orderPanels } from '../detect/order.ts';
 import { DETECTOR_VERSION, type Detection, type PageKind, type Quad } from '../detect/types.ts';
-import type { PageRef } from './pages.ts';
+import { pageBlob } from './pages.ts';
 import { del, get, pageKey, put, type Comic, type DetectionRecord, type OverrideRecord } from './db.ts';
 
 export interface PagePanels {
@@ -28,11 +28,11 @@ function getWorker(): Worker {
   return worker;
 }
 
-function runDetection(comicId: string, ref: PageRef): Promise<{ det?: Detection; error?: string }> {
+function runDetection(blob: Blob): Promise<{ det?: Detection; error?: string }> {
   return new Promise((resolve) => {
     const id = nextId++;
     pending.set(id, resolve);
-    getWorker().postMessage({ id, comicId, ref });
+    getWorker().postMessage({ id, blob });
   });
 }
 
@@ -43,7 +43,7 @@ async function detection(comic: Comic, page: number): Promise<DetectionRecord> {
   let p = inflight.get(key);
   if (!p) {
     p = (async () => {
-      const r = await runDetection(comic.id, comic.pages[page]);
+      const r = await runDetection(await pageBlob(comic, comic.pages[page]));
       if (!r.det) throw new Error(r.error ?? 'detection failed');
       const rec: DetectionRecord = { key, v: DETECTOR_VERSION, kind: r.det.kind, quads: r.det.quads };
       await put('detections', rec);
