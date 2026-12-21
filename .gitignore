@@ -8,3 +8,4 @@ build/
 local.properties
 .idea/
 *.apk
+public/libarchive/

@@ -1,0 +1,91 @@
+/** Minimal promise wrapper around IndexedDB. Stores: comics, detections, overrides, settings. */
+import type { Quad, PageKind } from '../detect/types.ts';
+
+export type Dir = 'ltr' | 'rtl';
+
+export interface Comic {
+  id: string;
+  title: string;
+  format: string;
+  /** OPFS file names inside comics/<id>/, in reading order. */
+  pages: string[];
+  cover: Blob | null;
+  addedAt: number;
+  lastReadAt: number;
+  /** Reading direction for this comic; null = use the global default. */
+  dir: Dir | null;
+  page: number;
+  panel: number;
+  fullPage: boolean;
+}
+
+export interface DetectionRecord { key: string; v: number; kind: PageKind; quads: Quad[] }
+export interface OverrideRecord { key: string; quads: Quad[]; updatedAt: number }
+
+type StoreName = 'comics' | 'detections' | 'overrides' | 'settings';
+
+let dbp: Promise<IDBDatabase> | null = null;
+
+function open(): Promise<IDBDatabase> {
+  if (!dbp) {
+    dbp = new Promise((resolve, reject) => {
+      const req = indexedDB.open('panel-reader', 1);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        db.createObjectStore('comics', { keyPath: 'id' });
+        db.createObjectStore('detections', { keyPath: 'key' });
+        db.createObjectStore('overrides', { keyPath: 'key' });
+        db.createObjectStore('settings');
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+  }
+  return dbp;
+}
+
+function wrap<T>(req: IDBRequest<T>): Promise<T> {
+  return new Promise((resolve, reject) => {
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+async function store(name: StoreName, mode: IDBTransactionMode = 'readonly'): Promise<IDBObjectStore> {
+  return (await open()).transaction(name, mode).objectStore(name);
+}
+
+export async function get<T>(name: StoreName, key: string): Promise<T | undefined> {
+  return wrap((await store(name)).get(key));
+}
+export async function put(name: StoreName, value: unknown, key?: string): Promise<void> {
+  await wrap((await store(name, 'readwrite')).put(value, key));
+}
+export async function del(name: StoreName, key: string): Promise<void> {
+  await wrap((await store(name, 'readwrite')).delete(key));
+}
+export async function all<T>(name: StoreName): Promise<T[]> {
+  return wrap((await store(name)).getAll());
+}
+/** Delete every key starting with prefix (keys are "<comicId>/<page>"). */
+export async function delPrefix(name: StoreName, prefix: string): Promise<void> {
+  const s = await store(name, 'readwrite');
+  await wrap(s.delete(IDBKeyRange.bound(prefix, prefix + '\uffff')));
+}
+
+export const pageKey = (comicId: string, page: number) => `${comicId}/${page}`;
+
+export async function getDefaultDir(): Promise<Dir> {
+  return (await get<Dir>('settings', 'defaultDir')) ?? 'ltr';
+}
+export async function setDefaultDir(d: Dir): Promise<void> {
+  await put('settings', d, 'defaultDir');
+}
+
+export async function updateComic(id: string, patch: Partial<Comic>): Promise<Comic | undefined> {
+  const c = await get<Comic>('comics', id);
+  if (!c) return undefined;
+  const next = { ...c, ...patch };
+  await put('comics', next);
+  return next;
+}
