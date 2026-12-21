@@ -128,3 +128,53 @@ test('manga mode reverses tap sides and panel order', async ({ page }) => {
   await tapSide(page, 'right');
   await expectAt(page, 0, 0);
 });
+
+test('works offline after the first visit', async ({ page, context }) => {
+  await page.goto('./');
+  await page.evaluate(() => navigator.serviceWorker.ready.then(() => true));
+  await page.reload(); // now controlled by the service worker
+  // the server disappears: every request that reaches the network fails
+  await context.route('**/*', (r) => r.abort('internetdisconnected'));
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Panel Reader' })).toBeVisible();
+  const wasm = await page.evaluate(() => fetch('libarchive/libarchive.wasm').then((r) => r.ok));
+  expect(wasm).toBe(true);
+});
+
+/** Minimal ustar writer: lets the test exercise the libarchive (WASM) import path used for CBR. */
+function tar(files: Record<string, Uint8Array>): Buffer {
+  const blocks: Buffer[] = [];
+  for (const [name, data] of Object.entries(files)) {
+    const h = Buffer.alloc(512);
+    h.write(name, 0, 100, 'utf8');
+    h.write('0000644\0', 100); h.write('0000000\0', 108); h.write('0000000\0', 116);
+    h.write(data.length.toString(8).padStart(11, '0') + '\0', 124);
+    h.write('00000000000\0', 136);
+    h.write('        ', 148);
+    h.write('0', 156);
+    h.write('ustar\0', 257); h.write('00', 263);
+    let sum = 0;
+    for (const b of h) sum += b;
+    h.write(sum.toString(8).padStart(6, '0') + '\0 ', 148);
+    blocks.push(h, Buffer.from(data), Buffer.alloc((512 - (data.length % 512)) % 512));
+  }
+  blocks.push(Buffer.alloc(1024));
+  return Buffer.concat(blocks);
+}
+
+test('imports through libarchive (the CBR path)', async ({ page }) => {
+  await page.goto('./');
+  await page.getByTestId('import').setInputFiles({ name: 'Tarred.cbr', mimeType: 'application/octet-stream', buffer: tar({ 'b/02.png': fx('bubbles'), 'b/01.png': fx('splash') }) });
+  await expect(page.getByTestId('comic')).toContainText('2 pages');
+  await page.getByRole('button', { name: /Open Tarred/ }).click();
+  await expect(reader(page)).toHaveAttribute('data-panels', '1'); // splash page first: natural order
+  await tapSide(page, 'right');
+  await expect(reader(page)).toHaveAttribute('data-panels', '4');
+});
+
+test('rejects a file that is not an archive, with a plain message', async ({ page }) => {
+  await page.goto('./');
+  await page.getByTestId('import').setInputFiles({ name: 'broken.cbr', mimeType: 'application/octet-stream', buffer: Buffer.from('this is not a comic') });
+  await expect(page.locator('.notice.error')).toContainText('broken.cbr');
+  await expect(page.getByTestId('comic')).toHaveCount(0);
+});

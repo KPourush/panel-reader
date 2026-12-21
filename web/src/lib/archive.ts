@@ -94,11 +94,15 @@ async function readWithLibarchive(file: File, onPage: (p: PageEntry, i: number, 
     const entries: { path: string; file: File }[] = [];
     try {
       // extract everything in one pass (per-file extraction is quadratic on solid RAR archives)
-      await archive.extractFiles((entry: { file: File; path: string }) => {
+      // (its per-entry callback can fire after the promise resolves, so read the result list instead)
+      await archive.extractFiles();
+      const list = (await archive.getFilesArray()) as { file: File & { name: string }; path: string }[];
+      for (const entry of list) {
+        if (!(entry.file instanceof Blob)) continue; // not extracted (e.g. unsupported entry)
         const p = entry.path ?? '';
         const full = p.endsWith(entry.file.name) ? p : p + entry.file.name;
         if (isPageName(full)) entries.push({ path: full, file: entry.file });
-      });
+      }
     } catch (e) {
       throw new ImportError(`Could not extract this archive: ${(e as Error).message ?? e}. It may be damaged or use an unsupported RAR feature.`);
     }
