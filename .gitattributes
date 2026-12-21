@@ -5,3 +5,4 @@
 *.jar binary
 *.cbz binary
 *.cbr binary
+*.bat text eol=crlf

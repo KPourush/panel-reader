@@ -1,0 +1,1 @@
+-keep class me.zhanghai.android.libarchive.** { *; }

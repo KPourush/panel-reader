@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Same mark as .github/assets/logo.svg, inside the 108dp adaptive-icon safe zone. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="128" android:viewportHeight="128">
+    <group android:scaleX="0.62" android:scaleY="0.62" android:translateX="24.3" android:translateY="24.3">
+        <path android:fillColor="#F5F5F0" android:pathData="M32,18h64a4,4 0,0 1,4 4v84a4,4 0,0 1,-4 4h-64a4,4 0,0 1,-4 -4v-84a4,4 0,0 1,4 -4z" />
+        <path android:fillColor="#FFB020" android:pathData="M36,24h56a2,2 0,0 1,2 2v30a2,2 0,0 1,-2 2h-56a2,2 0,0 1,-2 -2v-30a2,2 0,0 1,2 -2z" />
+        <path android:fillColor="#3C3C40" android:pathData="M34,64h26l6,40h-32z" />
+        <path android:fillColor="#3C3C40" android:pathData="M66,64h28v40h-22z" />
+        <path android:fillColor="#FFB020" android:pathData="M98,76a20,20 0,1 1,0 40a20,20 0,1 1,0 -40z" />
+        <path android:fillColor="#161616" android:pathData="M91,86l16,10l-16,10z" />
+    </group>
+</vector>
