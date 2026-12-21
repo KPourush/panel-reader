@@ -1,0 +1,42 @@
+{
+ "name": "full-bleed",
+ "image": "pages/full-bleed.png",
+ "width": 1000,
+ "height": 1500,
+ "rtl": false,
+ "truth": {
+  "kind": "no-gutter",
+  "boxes": [
+   [
+    0,
+    0,
+    1,
+    1
+   ]
+  ]
+ },
+ "golden": {
+  "detectorVersion": 1,
+  "kind": "no-gutter",
+  "quads": [
+   [
+    [
+     0,
+     0
+    ],
+    [
+     1,
+     0
+    ],
+    [
+     1,
+     1
+    ],
+    [
+     0,
+     1
+    ]
+   ]
+  ]
+ }
+}
