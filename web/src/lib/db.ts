@@ -1,14 +1,31 @@
 /** Minimal promise wrapper around IndexedDB. Stores: comics, detections, overrides, settings. */
 import type { Quad, PageKind } from '../detect/types.ts';
+import type { PageRef } from './pages.ts';
 
 export type Dir = 'ltr' | 'rtl';
 
-export interface Comic {
+/** A series = one folder of a Mihon local source (cover.jpg + details.json + volumes). id = folder name. */
+export interface Series {
   id: string;
   title: string;
+  author?: string;
+  artist?: string;
+  description?: string;
+  genre?: string[];
+  /** Mihon status code: 0 unknown, 1 ongoing, 2 completed, 3 licensed, 4 publishing finished, 5 cancelled, 6 on hiatus */
+  status?: string;
+  cover: Blob | null;
+  addedAt: number;
+}
+
+export interface Comic {
+  id: string;
+  /** Series (folder) this volume belongs to, or null for a standalone comic. */
+  seriesId: string | null;
+  title: string;
   format: string;
-  /** OPFS file names inside comics/<id>/, in reading order. */
-  pages: string[];
+  /** Pages in reading order. */
+  pages: PageRef[];
   cover: Blob | null;
   addedAt: number;
   lastReadAt: number;
@@ -22,20 +39,22 @@ export interface Comic {
 export interface DetectionRecord { key: string; v: number; kind: PageKind; quads: Quad[] }
 export interface OverrideRecord { key: string; quads: Quad[]; updatedAt: number }
 
-type StoreName = 'comics' | 'detections' | 'overrides' | 'settings';
+type StoreName = 'comics' | 'series' | 'detections' | 'overrides' | 'settings';
 
 let dbp: Promise<IDBDatabase> | null = null;
 
 function open(): Promise<IDBDatabase> {
   if (!dbp) {
     dbp = new Promise((resolve, reject) => {
-      const req = indexedDB.open('panel-reader', 1);
+      const req = indexedDB.open('panel-reader', 2);
       req.onupgradeneeded = () => {
         const db = req.result;
-        db.createObjectStore('comics', { keyPath: 'id' });
-        db.createObjectStore('detections', { keyPath: 'key' });
-        db.createObjectStore('overrides', { keyPath: 'key' });
-        db.createObjectStore('settings');
+        const has = (n: string) => db.objectStoreNames.contains(n);
+        if (!has('comics')) db.createObjectStore('comics', { keyPath: 'id' });
+        if (!has('series')) db.createObjectStore('series', { keyPath: 'id' });
+        if (!has('detections')) db.createObjectStore('detections', { keyPath: 'key' });
+        if (!has('overrides')) db.createObjectStore('overrides', { keyPath: 'key' });
+        if (!has('settings')) db.createObjectStore('settings');
       };
       req.onsuccess = () => resolve(req.result);
       req.onerror = () => reject(req.error);

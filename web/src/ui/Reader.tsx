@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { quadBounds } from '../detect/geometry.ts';
 import type { Quad } from '../detect/types.ts';
 import { get, getDefaultDir, updateComic, type Comic, type Dir } from '../lib/db.ts';
-import { readPage } from '../lib/opfs.ts';
+import { nextVolume } from '../lib/library.ts';
+import { pageBlob } from '../lib/pages.ts';
 import { getPanels, prefetch, type PagePanels } from '../lib/panels.ts';
 import { Editor } from './Editor.tsx';
 import { useViewport } from './useViewport.ts';
@@ -46,7 +47,7 @@ function kindLabel(p: PagePanels): string {
   return `${p.quads.length} panels detected`;
 }
 
-export function Reader({ id, onBack }: { id: string; onBack: () => void }) {
+export function Reader({ id, onBack, onOpenComic }: { id: string; onBack: (seriesId: string | null) => void; onOpenComic: (id: string) => void }) {
   const vp = useViewport();
   const [comic, setComic] = useState<Comic | null>(null);
   const [defaultDir, setDefault] = useState<Dir>('ltr');
@@ -59,6 +60,7 @@ export function Reader({ id, onBack }: { id: string; onBack: () => void }) {
   const [error, setError] = useState<string | null>(null);
   const urls = useRef(new Map<number, string>());
   const loadSeq = useRef(0);
+  const endArmed = useRef(false);
 
   const rtl = (comic?.dir ?? defaultDir) === 'rtl';
 
@@ -76,7 +78,7 @@ export function Reader({ id, onBack }: { id: string; onBack: () => void }) {
   async function pageUrl(c: Comic, p: number): Promise<string> {
     let u = urls.current.get(p);
     if (!u) {
-      u = URL.createObjectURL(await readPage(c.id, c.pages[p]));
+      u = URL.createObjectURL(await pageBlob(c.id, c.pages[p]));
       urls.current.set(p, u);
     }
     return u;
@@ -110,28 +112,36 @@ export function Reader({ id, onBack }: { id: string; onBack: () => void }) {
     loadPage(comic, page, panel);
   }, [comic?.id, rtl]);
 
-  // save progress
+  // save progress on every move (IndexedDB writes are cheap)
   useEffect(() => {
     if (!comic || !view) return;
-    const t = setTimeout(() => {
-      updateComic(comic.id, { page: view.page, panel: view.panel, fullPage, lastReadAt: Date.now() });
-    }, 250);
-    return () => clearTimeout(t);
+    updateComic(comic.id, { page: view.page, panel: view.panel, fullPage, lastReadAt: Date.now() });
   }, [comic?.id, view?.page, view?.panel, fullPage]);
 
-  function flash(msg: string) {
+  /** Past the last panel of the volume: first tap says so, second tap opens the next volume. */
+  async function atEnd(c: Comic) {
+    const nv = await nextVolume(c);
+    if (!nv) { flash('Last page'); return; }
+    if (endArmed.current) onOpenComic(nv.id);
+    else { endArmed.current = true; flash(`End of ${c.title} · tap again for ${nv.title}`, 3000); }
+  }
+
+  function flash(msg: string, ms = 1500) {
     setToast(msg);
-    setTimeout(() => setToast((t) => (t === msg ? null : t)), 1500);
+    setTimeout(() => setToast((t) => (t === msg ? null : t)), ms);
   }
 
   function next() {
     if (!comic || !view) return;
+    const atLast = view.page === comic.pages.length - 1 && (fullPage || view.panel >= view.panels.quads.length - 1);
+    if (!atLast) endArmed.current = false;
     if (!fullPage && view.panel < view.panels.quads.length - 1) { setView({ ...view, panel: view.panel + 1 }); return; }
     if (view.page < comic.pages.length - 1) loadPage(comic, view.page + 1, 0);
-    else flash('Last page');
+    else atEnd(comic);
   }
   function prev() {
     if (!comic || !view) return;
+    endArmed.current = false;
     if (!fullPage && view.panel > 0) { setView({ ...view, panel: view.panel - 1 }); return; }
     if (view.page > 0) loadPage(comic, view.page - 1, fullPage ? 0 : -1);
     else flash('First page');
@@ -203,7 +213,7 @@ export function Reader({ id, onBack }: { id: string; onBack: () => void }) {
     return (
       <div class="reader-msg">
         <p>{error}</p>
-        <button class="btn" onClick={onBack}>Back to library</button>
+        <button class="btn" onClick={() => onBack(comic?.seriesId ?? null)}>Back</button>
       </div>
     );
   }
@@ -261,7 +271,7 @@ export function Reader({ id, onBack }: { id: string; onBack: () => void }) {
       {chrome && (
         <div class="chrome" onPointerDown={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()}>
           <div class="chrome-top">
-            <button class="icon" onClick={onBack} aria-label="Back">←</button>
+            <button class="icon" onClick={() => onBack(comic.seriesId)} aria-label="Back">←</button>
             <span class="ctitle">{comic.title}</span>
             <button class="icon" aria-label="Fullscreen" onClick={() => {
               if (document.fullscreenElement) document.exitFullscreen().catch(() => {});

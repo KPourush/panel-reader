@@ -1,29 +1,13 @@
 /**
- * Read page images out of CBZ (zip, via fflate) and CBR (RAR4/RAR5 and others, via libarchive.js WASM).
- * The format is picked from the file's magic bytes, not its extension (many .cbz files are really RAR).
+ * Archive formats. CBZ is read in place, page by page (see zip.ts). CBR/RAR (RAR4 and RAR5)
+ * and anything else go through libarchive.js (WASM), which needs the whole file in memory,
+ * so very large CBRs can fail in the browser.
  */
-import { unzipSync } from 'fflate';
+import { isPageName, mimeOf, naturalSort } from './names.ts';
 
 export interface PageEntry { name: string; data: Blob }
 
-const IMAGE_RE = /\.(jpe?g|png|webp|gif|avif|bmp)$/i;
-const MIME: Record<string, string> = {
-  jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', gif: 'image/gif', avif: 'image/avif', bmp: 'image/bmp',
-};
-
 export class ImportError extends Error {}
-
-export function isPageName(path: string): boolean {
-  const base = path.split('/').pop() ?? '';
-  return IMAGE_RE.test(base) && !base.startsWith('.') && !path.includes('__MACOSX/');
-}
-
-const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
-export const naturalSort = (a: string, b: string) => collator.compare(a, b);
-
-export function mimeOf(name: string): string {
-  return MIME[name.split('.').pop()!.toLowerCase()] ?? 'application/octet-stream';
-}
 
 export type ArchiveKind = 'zip' | 'rar4' | 'rar5' | 'other';
 
@@ -34,38 +18,8 @@ export function sniff(head: Uint8Array): ArchiveKind {
   return 'other';
 }
 
-/** Calls onPage for every image in the archive, in natural filename order. */
-export async function readArchive(file: File, onPage: (p: PageEntry, i: number, n: number) => Promise<void>): Promise<ArchiveKind> {
-  const head = new Uint8Array(await file.slice(0, 8).arrayBuffer());
-  const kind = sniff(head);
-  if (kind === 'zip') {
-    try {
-      await readZip(file, onPage);
-      return kind;
-    } catch (e) {
-      if (e instanceof ImportError) throw e;
-      // fall through: let libarchive try odd zips (e.g. unsupported compression methods)
-      console.warn('fflate failed, trying libarchive', e);
-    }
-  }
-  await readWithLibarchive(file, onPage);
-  return kind;
-}
-
-async function readZip(file: File, onPage: (p: PageEntry, i: number, n: number) => Promise<void>) {
-  const data = new Uint8Array(await file.arrayBuffer());
-  const names: string[] = [];
-  unzipSync(data, { filter: (f) => { if (isPageName(f.name)) names.push(f.name); return false; } });
-  names.sort(naturalSort);
-  if (names.length === 0) throw new ImportError('No images found in this archive.');
-  for (let i = 0; i < names.length; i++) {
-    const name = names[i];
-    const out = unzipSync(data, { filter: (f) => f.name === name });
-    const bytes = out[name];
-    if (!bytes) throw new Error(`Could not read ${name}`);
-    await onPage({ name, data: new Blob([bytes as BlobPart], { type: mimeOf(name) }) }, i, names.length);
-  }
-}
+/** Above this, libarchive.js (which copies the whole archive into WASM memory) is likely to run out of memory on a phone. */
+export const LIBARCHIVE_MAX_BYTES = 1_000_000_000;
 
 let libarchiveReady: Promise<typeof import('libarchive.js')> | null = null;
 
@@ -79,7 +33,14 @@ function libarchive() {
   return libarchiveReady;
 }
 
-async function readWithLibarchive(file: File, onPage: (p: PageEntry, i: number, n: number) => Promise<void>) {
+/** Extract every image with libarchive and hand them to onPage in natural filename order. */
+export async function readWithLibarchive(file: File, onPage: (p: PageEntry, i: number, n: number) => Promise<void>): Promise<void> {
+  if (file.size > LIBARCHIVE_MAX_BYTES) {
+    throw new ImportError(
+      `${(file.size / 1e9).toFixed(1)} GB is too big for the browser's RAR reader (it has to load the whole file into memory). ` +
+      'Convert it to CBZ, or use the Android app.',
+    );
+  }
   const { Archive } = await libarchive();
   let archive;
   try {
@@ -88,23 +49,28 @@ async function readWithLibarchive(file: File, onPage: (p: PageEntry, i: number, 
     throw new ImportError(`Not a readable CBZ/CBR archive (${(e as Error).message ?? e}).`);
   }
   try {
-    if ((await archive.hasEncryptedData()) === true) {
+    let encrypted: boolean | null = null;
+    try { encrypted = await archive.hasEncryptedData(); } catch (e) {
+      throw new ImportError(`Not a readable CBZ/CBR archive (${(e as Error).message ?? e}).`);
+    }
+    if (encrypted === true) {
       throw new ImportError('This archive is password-protected. Encrypted CBR/CBZ files are not supported.');
     }
     const entries: { path: string; file: File }[] = [];
     try {
-      // extract everything in one pass (per-file extraction is quadratic on solid RAR archives)
-      // (its per-entry callback can fire after the promise resolves, so read the result list instead)
+      // One pass over the archive (per-file extraction is quadratic on solid RAR archives).
+      // Its per-entry callback can fire after the promise resolves, so read the result list instead.
       await archive.extractFiles();
-      const list = (await archive.getFilesArray()) as { file: File & { name: string }; path: string }[];
+      const list = (await archive.getFilesArray()) as { file: File; path: string }[];
       for (const entry of list) {
-        if (!(entry.file instanceof Blob)) continue; // not extracted (e.g. unsupported entry)
+        if (!(entry.file instanceof Blob)) continue; // not extracted
         const p = entry.path ?? '';
         const full = p.endsWith(entry.file.name) ? p : p + entry.file.name;
         if (isPageName(full)) entries.push({ path: full, file: entry.file });
       }
     } catch (e) {
-      throw new ImportError(`Could not extract this archive: ${(e as Error).message ?? e}. It may be damaged or use an unsupported RAR feature.`);
+      if (e instanceof ImportError) throw e;
+      throw new ImportError(`Could not extract this archive: ${(e as Error).message ?? e}. It may be damaged, too large, or use an unsupported RAR feature.`);
     }
     entries.sort((a, b) => naturalSort(a.path, b.path));
     if (entries.length === 0) throw new ImportError('No images found in this archive.');

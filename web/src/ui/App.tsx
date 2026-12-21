@@ -1,6 +1,14 @@
 import { useEffect, useState } from 'preact/hooks';
 import { Library } from './Library.tsx';
 import { Reader } from './Reader.tsx';
+import { SeriesView } from './SeriesView.tsx';
+
+const go = (h: string) => { location.hash = h; };
+
+function openComic(id: string) {
+  document.documentElement.requestFullscreen?.({ navigationUI: 'hide' }).catch(() => {});
+  go(`#/read/${encodeURIComponent(id)}`);
+}
 
 export function App() {
   const [hash, setHash] = useState(location.hash);
@@ -9,25 +17,25 @@ export function App() {
     addEventListener('hashchange', f);
     return () => removeEventListener('hashchange', f);
   }, []);
-  const m = hash.match(/^#\/read\/([^/]+)$/);
-  if (m) {
+
+  const read = hash.match(/^#\/read\/([^/]+)$/);
+  if (read) {
+    const id = decodeURIComponent(read[1]);
     return (
       <Reader
-        key={m[1]}
-        id={decodeURIComponent(m[1])}
-        onBack={() => {
+        key={id}
+        id={id}
+        onBack={(seriesId) => {
           if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
-          location.hash = '#/';
+          go(seriesId ? `#/series/${encodeURIComponent(seriesId)}` : '#/');
         }}
+        onOpenComic={(next) => go(`#/read/${encodeURIComponent(next)}`)}
       />
     );
   }
-  return (
-    <Library
-      onOpen={(id) => {
-        document.documentElement.requestFullscreen?.({ navigationUI: 'hide' }).catch(() => {});
-        location.hash = `#/read/${encodeURIComponent(id)}`;
-      }}
-    />
-  );
+  const series = hash.match(/^#\/series\/([^/]+)$/);
+  if (series) {
+    return <SeriesView id={decodeURIComponent(series[1])} onBack={() => go('#/')} onOpenComic={openComic} />;
+  }
+  return <Library onOpenComic={openComic} onOpenSeries={(id) => go(`#/series/${encodeURIComponent(id)}`)} />;
 }

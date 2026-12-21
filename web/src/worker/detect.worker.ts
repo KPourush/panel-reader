@@ -2,15 +2,14 @@
 /** Runs panel detection off the main thread. Reads the page straight from OPFS. */
 import { detectRegions } from '../detect/detector.ts';
 import { DEFAULT_PARAMS } from '../detect/types.ts';
+import { pageBlob, type PageRef } from '../lib/pages.ts';
 
-interface Req { id: number; comicId: string; file: string }
+interface Req { id: number; comicId: string; ref: PageRef }
 
 self.onmessage = async (e: MessageEvent<Req>) => {
-  const { id, comicId, file } = e.data;
+  const { id, comicId, ref } = e.data;
   try {
-    const root = await navigator.storage.getDirectory();
-    const dir = await (await root.getDirectoryHandle('comics')).getDirectoryHandle(comicId);
-    const blob = await (await dir.getFileHandle(file)).getFile();
+    const blob = await pageBlob(comicId, ref);
     const bmp = await createImageBitmap(blob);
     // Let the browser do the heavy downscale; the detector's own box filter then has little left to do.
     const long = Math.max(bmp.width, bmp.height);

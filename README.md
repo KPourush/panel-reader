@@ -15,6 +15,13 @@ npm run fixtures   # regenerate fixtures/ (pages + expected JSON)
 
 Pushing to `main` runs the tests and deploys `web/dist` to GitHub Pages.
 
+## Library layout
+
+"+ Folder" imports a Mihon local-source folder: one sub-folder per series with `cover.jpg`,
+`details.json` (title, author, artist, description, genre, status) and the CBZ/CBR volumes.
+CBZs are copied whole into browser storage (OPFS) and read page by page, so multi-GB volumes work.
+CBRs are extracted with libarchive (WASM), which loads the whole file into memory: over ~1 GB is refused.
+
 ## Detector
 
 `web/src/detect/` is a pure function (RGBA pixels in, ordered quads out). Tunable thresholds are in

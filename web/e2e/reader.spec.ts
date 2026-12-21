@@ -178,3 +178,53 @@ test('rejects a file that is not an archive, with a plain message', async ({ pag
   await expect(page.locator('.notice.error')).toContainText('broken.cbr');
   await expect(page.getByTestId('comic')).toHaveCount(0);
 });
+
+test('imports a Mihon local-source folder as series and rolls into the next volume', async ({ page }) => {
+  const { mkdtempSync, mkdirSync, writeFileSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const root = join(mkdtempSync(join(tmpdir(), 'mihon-')), 'Comics');
+  const a = join(root, 'Test Series'), b = join(root, 'Other Series');
+  mkdirSync(a, { recursive: true }); mkdirSync(b, { recursive: true });
+  writeFileSync(join(root, '.nomedia'), '');
+  writeFileSync(join(a, 'details.json'), JSON.stringify({ title: 'Test Series Deluxe', author: 'A. Writer', artist: 'Various', description: 'Synthetic pages only.', genre: ['Test'], status: '2' }));
+  writeFileSync(join(a, 'cover.png'), fx('splash'));
+  writeFileSync(join(a, 'Vol. 01.cbz'), zipSync({ '001.png': fx('grid-2x3'), '002.png': fx('bubbles') }, { level: 0 }));
+  writeFileSync(join(a, 'Vol. 02.cbz'), zipSync({ '001.png': fx('rows-mixed') }, { level: 6 })); // deflated entries
+  writeFileSync(join(b, 'Vol. 1.cbz'), zipSync({ 'x.png': fx('splash') }, { level: 0 }));
+
+  await page.goto('./');
+  await page.getByTestId('import-folder').setInputFiles(root);
+  await expect(page.getByTestId('import-result')).toContainText('Imported 3');
+  await expect(page.getByTestId('series')).toHaveCount(2);
+
+  await page.getByRole('button', { name: 'Open Test Series Deluxe' }).click();
+  await expect(page.getByTestId('volume')).toHaveCount(2);
+  await expect(page.locator('.series-meta')).toContainText('A. Writer');
+  await expect(page.locator('.series-meta')).toContainText('Completed');
+  await page.getByRole('button', { name: 'Start Vol. 01' }).click();
+
+  await expectAt(page, 0, 0);
+  for (const [pg, pn] of [[0, 1], [0, 2], [0, 3], [0, 4], [0, 5], [1, 0], [1, 1], [1, 2], [1, 3]]) {
+    await page.keyboard.press('ArrowRight'); // 6 + 4 panels
+    await expectAt(page, pg, pn);
+  }
+  await page.keyboard.press('ArrowRight');
+  await expect(page.locator('.toast')).toContainText('tap again for Vol. 02');
+  const vol1 = page.url();
+  await page.keyboard.press('ArrowRight');
+  await expect(page).not.toHaveURL(vol1);
+  await expect(reader(page)).toHaveAttribute('data-panels', '6'); // Vol. 02 = rows-mixed
+  await expectAt(page, 0, 0);
+
+  // back goes to the series; Vol. 01 shows as read, Continue points at Vol. 02
+  const vp = page.viewportSize()!;
+  await page.mouse.click(vp.width / 2, vp.height / 2);
+  await page.getByRole('button', { name: 'Back' }).click();
+  await expect(page.getByTestId('volume').first()).toContainText('page 2 of 2');
+  await expect(page.getByRole('button', { name: 'Continue Vol. 02' })).toBeVisible();
+
+  // importing the same folder again skips what is already there
+  await page.getByRole('button', { name: 'Back' }).click();
+  await page.getByTestId('import-folder').setInputFiles(root);
+  await expect(page.getByTestId('import-result')).toContainText('skipped 3');
+});

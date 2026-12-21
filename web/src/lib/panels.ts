@@ -1,6 +1,7 @@
 /** Panels for a page: user override if saved, else cached detection, else run the worker. */
 import { orderPanels } from '../detect/order.ts';
 import { DETECTOR_VERSION, type Detection, type PageKind, type Quad } from '../detect/types.ts';
+import type { PageRef } from './pages.ts';
 import { del, get, pageKey, put, type Comic, type DetectionRecord, type OverrideRecord } from './db.ts';
 
 export interface PagePanels {
@@ -27,11 +28,11 @@ function getWorker(): Worker {
   return worker;
 }
 
-function runDetection(comicId: string, file: string): Promise<{ det?: Detection; error?: string }> {
+function runDetection(comicId: string, ref: PageRef): Promise<{ det?: Detection; error?: string }> {
   return new Promise((resolve) => {
     const id = nextId++;
     pending.set(id, resolve);
-    getWorker().postMessage({ id, comicId, file });
+    getWorker().postMessage({ id, comicId, ref });
   });
 }
 

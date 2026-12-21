@@ -16,11 +16,6 @@ export async function writePage(dir: FileSystemDirectoryHandle, name: string, da
   await w.close();
 }
 
-export async function readPage(id: string, name: string): Promise<File> {
-  const dir = await comicDir(id);
-  return (await dir.getFileHandle(name)).getFile();
-}
-
 export async function deleteComicFiles(id: string): Promise<void> {
   try {
     await (await comicsDir()).removeEntry(id, { recursive: true });
