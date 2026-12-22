@@ -151,6 +151,14 @@ test('small lettering is enlarged below the panel, and can be switched off', asy
   await expect(reader(page)).toHaveAttribute('data-enlarged', '3');
   await page.getByRole('button', { name: 'Enlarge text: large' }).click();
   await expect(reader(page)).toHaveAttribute('data-enlarged', '0');
+  // The choice is saved in the background: reload once it is there.
+  await expect.poll(() => page.evaluate(() => new Promise((resolve) => {
+    const open = indexedDB.open('panel-reader');
+    open.onsuccess = () => {
+      const get = open.result.transaction('settings').objectStore('settings').get('textSize');
+      get.onsuccess = () => { open.result.close(); resolve(get.result); };
+    };
+  }))).toBe('off');
   await page.reload();
   await expect(reader(page)).toHaveAttribute('data-enlarged', '0'); // remembered
 });
