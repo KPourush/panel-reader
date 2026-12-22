@@ -6,6 +6,8 @@ import { layoutPage, SCREENS, type LayoutCase } from '../../scripts/layouts.ts';
 import { quadBounds } from './geometry.ts';
 import { assignText, layoutPanel, type Rect, type Stop } from './layout.ts';
 import { analysePage, textPage } from './page.ts';
+import { tidyPage, type TidyCase } from '../../scripts/tidy.ts';
+import { dropRepeats, joinQuiet } from './tidy.ts';
 import { findText, trimPanels, type GreyPage } from './text.ts';
 import type { Quad, TextBlock } from './types.ts';
 
@@ -134,5 +136,52 @@ describe('page analysis', () => {
     expect(quadBounds(trimPanels(two, [rect(0.1, 0.1, 0.7, 0.6)])[0]).x1).toBeCloseTo(0.7, 9);
     const tilted: Quad = [[0.1, 0.1], [0.9, 0.12], [0.9, 0.42], [0.1, 0.4]];
     expect(trimPanels(p, [tilted])[0]).toBe(tilted);
+  });
+});
+
+describe('clearing up stops', () => {
+  const cases: (TidyCase & { joined: Quad[]; cleared: Quad[] })[] = JSON.parse(readFileSync(join(root, 'tidy.json'), 'utf8'));
+  it('gives the expected panels', () => cases.forEach((c, i) => {
+    same(joinQuiet(tidyPage(c), c.quads, c.text), c.joined, `case ${i} joined`);
+    same(dropRepeats(tidyPage(c), c.quads, c.text), c.cleared, `case ${i} cleared`);
+  }));
+
+  // 500 x 750 page; `art` is busy, numbers are plain tones.
+  const page = (...areas: TidyCase['areas']) => tidyPage({ w: 500, h: 750, areas, quads: [], text: [] });
+  const word: TextBlock = { x0: 0.1, y0: 0.15, x1: 0.2, y1: 0.18, letter: 0.01 };
+
+  it('puts a quiet end back on its panel, but not across a gutter', () => {
+    const p = page([50, 75, 450, 300, 90], [50, 75, 250, 300, 'art']);
+    expect(joinQuiet(p, [rect(0.1, 0.1, 0.5, 0.4), rect(0.5, 0.1, 0.9, 0.4)], [])).toEqual([rect(0.1, 0.1, 0.9, 0.4)]);
+    const cut = page([50, 75, 450, 300, 90], [50, 75, 245, 300, 'art'], [245, 75, 252, 300, 255]);
+    expect(joinQuiet(cut, [rect(0.1, 0.1, 0.5, 0.4), rect(0.5, 0.1, 0.9, 0.4)], [])).toHaveLength(2);
+  });
+
+  it('shows no empty paper, unless it is all there is', () => {
+    const p = page([50, 75, 250, 300, 'art']), a = rect(0.1, 0.1, 0.5, 0.4), b = rect(0.6, 0.6, 0.9, 0.9);
+    expect(joinQuiet(p, [a, b], [])).toEqual([a]);
+    expect(joinQuiet(p, [b], [])).toEqual([b]);
+  });
+
+  it('drops insets without a border, keeps real ones and those with lettering', () => {
+    const big = rect(0.05, 0.05, 0.95, 0.95), small = rect(0.3, 0.3, 0.6, 0.6);
+    const plain = page([25, 37, 475, 713, 'art']), framed = page([25, 37, 475, 713, 'art'], [147, 222, 303, 453, 255], [150, 225, 300, 450, 'art']);
+    expect(dropRepeats(plain, [big, small], [])).toEqual([big]);
+    expect(dropRepeats(framed, [big, small], [])).toEqual([big, small]);
+  });
+
+  it('shows a doubled panel once and shrinks a panel to what its inset leaves free', () => {
+    const p = page([50, 75, 450, 300, 'art']), a = rect(0.1, 0.1, 0.9, 0.4), b = rect(0.12, 0.11, 0.88, 0.39);
+    expect(dropRepeats(p, [a, b], [word])).toHaveLength(1);
+    const halves = page([50, 75, 450, 300, 'art'], [245, 75, 255, 300, 255]), left = rect(0.1, 0.1, 0.49, 0.4);
+    const out = dropRepeats(halves, [a, left], []);
+    expect(out).toHaveLength(2);
+    expect(quadBounds(out[0]).x0).toBeCloseTo(0.5, 1);
+  });
+
+  it('does not join tilted panels into a full page', () => {
+    const p = page([0, 0, 500, 750, 'art']);
+    const a: Quad = [[0, 0], [0.25, 0], [0.7, 0.88], [0, 0.88]], b: Quad = [[0.25, 0], [1, 0], [1, 0.88], [0.7, 0.88]];
+    expect(dropRepeats(p, [a, b], [])).toHaveLength(2);
   });
 });

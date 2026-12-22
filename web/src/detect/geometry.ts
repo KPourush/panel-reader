@@ -124,3 +124,12 @@ export function mergeQuads(quads: Pt[][]): Quad {
 export function isRect(q: Pt[]): boolean {
   return q[0][1] === q[1][1] && q[1][0] === q[2][0] && q[2][1] === q[3][1] && q[3][0] === q[0][0];
 }
+
+export function insideQuad(q: Quad, x: number, y: number): boolean {
+  let c = false;
+  for (let i = 0, j = 3; i < 4; j = i++) {
+    const a = q[i], b = q[j];
+    if ((a[1] > y) !== (b[1] > y) && x < ((b[0] - a[0]) * (y - a[1])) / (b[1] - a[1]) + a[0]) c = !c;
+  }
+  return c;
+}

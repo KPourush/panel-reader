@@ -297,12 +297,18 @@ fun ReaderScreen(app: App, comicId: String, onBack: () -> Unit, onOpen: (String)
         val w = activity?.window
         val ctl = w?.let { WindowCompat.getInsetsController(it, it.decorView) }
         ctl?.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        ctl?.hide(WindowInsetsCompat.Type.systemBars())
         w?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         onDispose {
             ctl?.show(WindowInsetsCompat.Type.systemBars())
             w?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         }
+    }
+
+    // The menu brings the system's own bars along: back, home and recent apps stay in reach while it is open.
+    LaunchedEffect(chrome) {
+        val w = activity?.window ?: return@LaunchedEffect
+        val ctl = WindowCompat.getInsetsController(w, w.decorView)
+        if (chrome) ctl.show(WindowInsetsCompat.Type.systemBars()) else ctl.hide(WindowInsetsCompat.Type.systemBars())
     }
 
     fun atEnd() {

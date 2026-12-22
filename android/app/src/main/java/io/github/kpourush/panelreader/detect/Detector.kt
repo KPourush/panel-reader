@@ -355,15 +355,6 @@ fun maxOverlap(quads: List<Quad>): Double {
     return worst
 }
 
-private fun quadArea(q: Quad): Double {
-    var s = 0.0
-    for (i in 0 until 4) {
-        val a = q[i]; val b = q[(i + 1) % 4]
-        s += a.x * b.y - b.x * a.y
-    }
-    return s / 2
-}
-
 private fun clamp01(v: Double): Double = if (v < 0) 0.0 else if (v > 1) 1.0 else v
 
 /** Detect panel regions. Quads come back in detection order; use orderPanels for reading order. */
@@ -441,7 +432,7 @@ fun detectRegions(img: RgbaImage, p: Params = Params()): Detection {
         if (big.size < 2) return wholePage()
         val quads = big.map { blobQuad(labels, w, h, it.region(), 0.0)!! }
         for (i in big.indices) {
-            val qa = abs(quadArea(quads[i])) * w * h
+            val qa = abs(signedArea(quads[i])) * w * h
             if (qa <= 0 || big[i].area / qa < p.minPartialSolidity) return wholePage()
         }
         if (maxOverlap(quads) > p.maxPartialOverlap) return wholePage()
@@ -479,10 +470,10 @@ private fun splitAll(labels: IntArray, grey: Grey, regions: List<Region>, firstI
             }
             // Untouched blobs keep their own shape, unless it is not panel-like.
             val quad = blobQuad(labels, w, h, q, p.minQuadCover)
-            if (quad != null && abs(quadArea(quad)) >= p.minQuadFill * quadArea(box)) {
+            if (quad != null && abs(signedArea(quad)) >= p.minQuadFill * signedArea(box)) {
                 var own = 0
                 for (y in q.y0..q.y1) for (x in q.x0..q.x1) if (labels[y * w + x] == q.id) own++
-                if (own >= p.minQuadSolid * abs(quadArea(quad)) * w * h) quads.add(if (abs(quadArea(quad)) >= p.straightFill * quadArea(box)) box else quad)
+                if (own >= p.minQuadSolid * abs(signedArea(quad)) * w * h) quads.add(if (abs(signedArea(quad)) >= p.straightFill * signedArea(box)) box else quad)
                 else ragged.add(box)
             } else ragged.add(box)
         }
@@ -494,7 +485,7 @@ private fun splitAll(labels: IntArray, grey: Grey, regions: List<Region>, firstI
         while (j < ragged.size) {
             val a = ragged[i]; val b = ragged[j]
             val ox = min(a[2].x, b[2].x) - max(a[0].x, b[0].x); val oy = min(a[2].y, b[2].y) - max(a[0].y, b[0].y)
-            if (ox <= 0 || oy <= 0 || ox * oy < 0.4 * min(quadArea(a), quadArea(b))) { j++; continue }
+            if (ox <= 0 || oy <= 0 || ox * oy < 0.4 * min(signedArea(a), signedArea(b))) { j++; continue }
             ragged[i] = rectQuad(min(a[0].x, b[0].x), min(a[0].y, b[0].y), max(a[2].x, b[2].x), max(a[2].y, b[2].y))
             ragged.removeAt(j)
             j = i + 1

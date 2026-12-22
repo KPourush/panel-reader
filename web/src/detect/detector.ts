@@ -14,7 +14,7 @@
  *     pages without any gutter
  *  9. quad from the convex hull of each panel
  */
-import { convexHull, normaliseQuad, quadBounds, rectQuad, reduceToQuad } from './geometry.ts';
+import { convexHull, insideQuad, normaliseQuad, signedArea, quadBounds, rectQuad, reduceToQuad } from './geometry.ts';
 import { edgeMap, splitByLines, type Region } from './lines.ts';
 import { gradient } from './tilt.ts';
 import { orderPanels } from './order.ts';
@@ -328,15 +328,6 @@ function blobQuad(labels: Int32Array, w: number, h: number, b: Region, minCover:
   return inside >= minCover * own ? norm : null;
 }
 
-function insideQuad(q: Quad, x: number, y: number): boolean {
-  let c = false;
-  for (let i = 0, j = 3; i < 4; j = i++) {
-    const a = q[i], b = q[j];
-    if ((a[1] > y) !== (b[1] > y) && x < ((b[0] - a[0]) * (y - a[1])) / (b[1] - a[1]) + a[0]) c = !c;
-  }
-  return c;
-}
-
 /** Largest pairwise overlap, as a fraction of the smaller quad, sampled on a 100x100 grid. */
 export function maxOverlap(quads: Quad[]): number {
   const N = 100;
@@ -359,15 +350,6 @@ export function maxOverlap(quads: Quad[]): number {
     }
   }
   return worst;
-}
-
-function quadArea(q: Quad): number {
-  let s = 0;
-  for (let i = 0; i < 4; i++) {
-    const a = q[i], b = q[(i + 1) % 4];
-    s += a[0] * b[1] - b[0] * a[1];
-  }
-  return s / 2;
 }
 
 function clamp01(v: number): number {
@@ -450,7 +432,7 @@ export function detectRegions(img: RgbaImage, params: Partial<Params> = {}): Det
     if (big.length < 2) return wholePage('no-gutter');
     const quads = big.map((b) => blobQuad(labels, w, h, b, 0)!);
     for (let i = 0; i < big.length; i++) {
-      const qa = Math.abs(quadArea(quads[i])) * w * h;
+      const qa = Math.abs(signedArea(quads[i])) * w * h;
       if (qa <= 0 || big[i].area / qa < p.minPartialSolidity) return wholePage('no-gutter');
     }
     if (maxOverlap(quads) > p.maxPartialOverlap) return wholePage('no-gutter');
@@ -485,10 +467,10 @@ function splitAll(labels: Int32Array, g: Uint8Array, w: number, h: number, regio
       }
       // Untouched blobs keep their own shape, unless it is not panel-like.
       const quad = blobQuad(labels, w, h, q, p.minQuadCover);
-      if (quad !== null && Math.abs(quadArea(quad)) >= p.minQuadFill * quadArea(box)) {
+      if (quad !== null && Math.abs(signedArea(quad)) >= p.minQuadFill * signedArea(box)) {
         let own = 0;
         for (let y = q.y0; y <= q.y1; y++) for (let x = q.x0; x <= q.x1; x++) if (labels[y * w + x] === q.id) own++;
-        if (own >= p.minQuadSolid * Math.abs(quadArea(quad)) * w * h) quads.push(Math.abs(quadArea(quad)) >= p.straightFill * quadArea(box) ? box : quad);
+        if (own >= p.minQuadSolid * Math.abs(signedArea(quad)) * w * h) quads.push(Math.abs(signedArea(quad)) >= p.straightFill * signedArea(box) ? box : quad);
         else ragged.push(box);
       } else ragged.push(box);
     }
@@ -498,7 +480,7 @@ function splitAll(labels: Int32Array, g: Uint8Array, w: number, h: number, regio
     for (let j = i + 1; j < ragged.length; j++) {
       const a = ragged[i], b = ragged[j];
       const ox = Math.min(a[2][0], b[2][0]) - Math.max(a[0][0], b[0][0]), oy = Math.min(a[2][1], b[2][1]) - Math.max(a[0][1], b[0][1]);
-      if (ox <= 0 || oy <= 0 || ox * oy < 0.4 * Math.min(quadArea(a), quadArea(b))) continue;
+      if (ox <= 0 || oy <= 0 || ox * oy < 0.4 * Math.min(signedArea(a), signedArea(b))) continue;
       ragged[i] = rectQuad(Math.min(a[0][0], b[0][0]), Math.min(a[0][1], b[0][1]), Math.max(a[2][0], b[2][0]), Math.max(a[2][1], b[2][1]));
       ragged.splice(j, 1);
       j = i;

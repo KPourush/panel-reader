@@ -26,7 +26,7 @@ class Detection(
 )
 
 /** Bump when detection output changes, to invalidate cached results. Same as the web app. */
-const val DETECTOR_VERSION = 5
+const val DETECTOR_VERSION = 6
 
 /** See web/src/detect/types.ts for what each parameter does. */
 data class Params(

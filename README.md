@@ -146,7 +146,7 @@ flowchart LR
     G --> H[Reading order<br>rows, then columns]
 ```
 
-Splash pages count as one panel. Pages where some panels bleed off the edge use the white or black paper on the rest of the border as the gutter. Empty paper around a panel is trimmed off, so the art reaches the edges of the screen. Detection runs in the background and is cached per page.
+Splash pages count as one panel. Pages where some panels bleed off the edge use the white or black paper on the rest of the border as the gutter. Empty paper around a panel is trimmed off, so the art reaches the edges of the screen. Stops that would show nothing new are cleared up: empty ends cut off a panel, blank paper, doubles, and insets without a border or lettering. Detection runs in the background and is cached per page.
 
 Lettering is found by shape, not read: small, level, evenly spaced pieces of strong contrast on an even ground. If its capitals would be under about 10 dp high on your screen (13 with **large**), the reader picks the layout that makes them readable with the fewest extra taps: enlarged below the panel, beside it, or the panel itself in zoomed steps.
 
@@ -160,6 +160,7 @@ Lettering is found by shape, not read: small, level, evenly spaced pieces of str
 | Panels that touch or overlap | Split where a straight border line is visible; merged where figures or balloons cover most of it |
 | Tilted panels with no gutter | Split where a white or black border line runs across; panels stacked like loose photos often stay merged |
 | Long straight lines in the art (doors, windows, horizons, beams) | Sometimes one panel too many |
+| Insets without lettering or a clear border | Shown as part of the panel around them, without a stop of their own |
 | Borderless art, or art crossing a gutter | Merged into one panel |
 | A speech bubble bridging a *slanted* gutter, or one wider than ~40% of the panel | Merged into one panel |
 | Hand-drawn sound effects, very large or strongly slanted lettering | Not enlarged; still visible in the panel |
@@ -187,7 +188,7 @@ npm run fixtures   # regenerate fixtures/ (synthetic pages + expected output)
 node scripts/inspect-cbz.ts <file.cbz> <outdir>   # contact sheets of detected panels, for tuning
 ```
 
-- `web/src/detect/` is the detector: pure functions (pixels in, ordered quads and lettering out). `text.ts` finds the lettering, `layout.ts` decides how a panel is shown. Thresholds live in `DEFAULT_PARAMS` (`types.ts`); bump `DETECTOR_VERSION` when results change so cached pages are re-detected.
+- `web/src/detect/` is the detector: pure functions (pixels in, ordered quads and lettering out). `text.ts` finds the lettering, `tidy.ts` clears up repeated and empty stops, `layout.ts` decides how a panel is shown. Thresholds live in `DEFAULT_PARAMS` (`types.ts`); bump `DETECTOR_VERSION` when results change so cached pages are re-detected.
 - `android/` is the Kotlin + Compose app. `android/app/src/main/java/.../detect/` is a line-for-line port of the detector; keep the two in step.
 - `fixtures/` holds generated test pages (no copyrighted art) with their expected panels. Both detectors must match the same expected output.
 

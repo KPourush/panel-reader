@@ -21,7 +21,7 @@ export interface Detection {
 }
 
 /** Bump when detection output changes, to invalidate cached results. */
-export const DETECTOR_VERSION = 5;
+export const DETECTOR_VERSION = 6;
 
 export interface Params {
   /** Long side of the working image, in px. */

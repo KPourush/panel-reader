@@ -91,6 +91,28 @@ class PageTest {
     }
 
     @Test
+    fun clearsUpStopsLikeTheWeb() {
+        val cases = JSONArray(File(root, "tidy.json").readText())
+        assertTrue(cases.length() >= 200)
+        fun quads(a: JSONArray): List<Quad> = (0 until a.length()).map { i -> (0 until 4).map { k -> a.getJSONArray(i).getJSONArray(k).let { Pt(it.getDouble(0), it.getDouble(1)) } } }
+        fun check(at: String, want: List<Quad>, got: List<Quad>) {
+            assertEquals(at, want.size, got.size)
+            want.zip(got).forEach { (a, b) -> a.zip(b).forEach { (p, q) -> near("$at x", p.x, q.x); near("$at y", p.y, q.y) } }
+        }
+        cases.all { it }.forEachIndexed { i, c ->
+            // The page as tidyPage in web/scripts/tidy.ts draws it.
+            val w = c.getInt("w"); val h = c.getInt("h"); val g = ByteArray(w * h) { -1 }; val areas = c.getJSONArray("areas")
+            for (n in 0 until areas.length()) {
+                val a = areas.getJSONArray(n)
+                for (y in a.getInt(1) until a.getInt(3)) for (x in a.getInt(0) until a.getInt(2)) g[y * w + x] = (if (a.get(4) == "art") 40 + (x * 7 + y * 13) % 150 else a.getInt(4)).toByte()
+            }
+            val page = Grey(w, h, g); val given = quads(c.getJSONArray("quads")); val text = c.getJSONArray("text").all(::block)
+            check("case $i joined", quads(c.getJSONArray("joined")), joinQuiet(page, given, text))
+            check("case $i cleared", quads(c.getJSONArray("cleared")), dropRepeats(page, given, text))
+        }
+    }
+
+    @Test
     fun findsNothingOnBlankPages() {
         for ((w, h, v) in listOf(Triple(200, 300, -1), Triple(1, 1, 0), Triple(3, 2, 127))) {
             assertEquals(emptyList<TextBlock>(), findText(Grey(w, h, ByteArray(w * h) { v.toByte() })))

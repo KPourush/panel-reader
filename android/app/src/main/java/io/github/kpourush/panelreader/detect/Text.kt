@@ -374,6 +374,6 @@ class PageInfo(val kind: PageKind, val quads: List<Quad>, val text: List<TextBlo
 
 /** `small` is what the panel detector sees, `large` the same page up to TEXT_HEIGHT px high. */
 fun analysePage(small: RgbaImage, large: Grey): PageInfo {
-    val det = detectRegions(small)
-    return PageInfo(det.kind, trimPanels(large, det.quads), findText(large))
+    val det = detectRegions(small); val text = findText(large); val grey = toGrey(small, Params().targetLongSide)
+    return PageInfo(det.kind, dropRepeats(grey, trimPanels(large, joinQuiet(grey, det.quads, text)), text), text)
 }

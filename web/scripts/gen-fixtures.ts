@@ -11,7 +11,9 @@ import { PNG } from 'pngjs';
 import { detectRegions } from '../src/detect/detector.ts';
 import { analysePage, textPage } from '../src/detect/page.ts';
 import { layoutPanel } from '../src/detect/layout.ts';
+import { dropRepeats, joinQuiet } from '../src/detect/tidy.ts';
 import { layoutCases, layoutPage, SCREENS } from './layouts.ts';
+import { tidyCases, tidyPage } from './tidy.ts';
 import { orderPanels } from '../src/detect/order.ts';
 import { DETECTOR_VERSION } from '../src/detect/types.ts';
 import { allPages } from './pages.ts';
@@ -47,3 +49,7 @@ for (const page of allPages()) {
 // Layouts of made-up panels: input and the web version's output (golden).
 const cases = layoutCases().map((c) => ({ ...c, stops: layoutPanel(c.panel, c.blocks, c.W, c.H, c.screen, c.rtl) }));
 writeFileSync(join(root, 'layouts.json'), `[\n${cases.map((c) => JSON.stringify(c)).join(',\n')}\n]\n`);
+
+// Panels to clear up on made-up pages: input and the web version's output (golden).
+const tidy = tidyCases().map((c) => ({ ...c, joined: joinQuiet(tidyPage(c), c.quads, c.text), cleared: dropRepeats(tidyPage(c), c.quads, c.text) }));
+writeFileSync(join(root, 'tidy.json'), `[\n${tidy.map((c) => JSON.stringify(c)).join(',\n')}\n]\n`);
