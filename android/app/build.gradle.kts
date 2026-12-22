@@ -15,8 +15,8 @@ android {
         minSdk = 26
         targetSdk = 37
         // Raising both publishes a new signed release (see .github/workflows/android.yml).
-        versionCode = 5
-        versionName = "0.5.0"
+        versionCode = 6
+        versionName = "0.6.0"
     }
 
     // The release key lives outside the repo; CI gets it from the repository secrets.

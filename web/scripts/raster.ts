@@ -2,6 +2,16 @@
 export type RGB = [number, number, number];
 export type P = [number, number];
 
+/** 5x7 dot capitals, one number per row. */
+const FONT: Record<string, number[]> = {
+  A: [14, 17, 17, 31, 17, 17, 17], B: [30, 17, 17, 30, 17, 17, 30], C: [14, 17, 16, 16, 16, 17, 14], D: [30, 17, 17, 17, 17, 17, 30],
+  E: [31, 16, 16, 30, 16, 16, 31], F: [31, 16, 16, 30, 16, 16, 16], G: [14, 17, 16, 23, 17, 17, 15], H: [17, 17, 17, 31, 17, 17, 17],
+  I: [14, 4, 4, 4, 4, 4, 14], K: [17, 18, 20, 24, 20, 18, 17], L: [16, 16, 16, 16, 16, 16, 31], M: [17, 27, 21, 21, 17, 17, 17],
+  N: [17, 25, 21, 19, 17, 17, 17], O: [14, 17, 17, 17, 17, 17, 14], P: [30, 17, 17, 30, 16, 16, 16], R: [30, 17, 17, 30, 20, 18, 17],
+  S: [15, 16, 16, 14, 1, 1, 30], T: [31, 4, 4, 4, 4, 4, 4], U: [17, 17, 17, 17, 17, 17, 14], V: [17, 17, 17, 17, 17, 10, 4],
+  W: [17, 17, 17, 21, 21, 27, 17], Y: [17, 17, 10, 4, 4, 4, 4], '.': [0, 0, 0, 0, 0, 4, 4], '!': [4, 4, 4, 4, 4, 0, 4],
+};
+
 export class Canvas {
   readonly w: number;
   readonly h: number;
@@ -57,6 +67,13 @@ export class Canvas {
   }
   rect(x0: number, y0: number, x1: number, y1: number, c: RGB) {
     this.fillPoly([[x0, y0], [x1, y0], [x1, y1], [x0, y1]], c);
+  }
+  /** Block capitals, `k` px per dot: 7k px high. Returns the width drawn. */
+  text(str: string, x: number, y: number, k: number, c: RGB): number {
+    [...str].forEach((ch, i) => (FONT[ch] ?? []).forEach((bits, r) => {
+      for (let b = 0; b < 5; b++) if (bits & (16 >> b)) this.rect(x + (i * 6 + b) * k, y + r * k, x + (i * 6 + b + 1) * k, y + (r + 1) * k, c);
+    }));
+    return (str.length * 6 - 1) * k;
   }
   /** Deterministic speckle noise: ~6% of pixels shifted by up to +-2*amp, like a scan (sparse so PNGs stay small). */
   noise(amp: number, rnd: () => number) {

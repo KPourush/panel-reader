@@ -21,7 +21,7 @@ export interface Detection {
 }
 
 /** Bump when detection output changes, to invalidate cached results. */
-export const DETECTOR_VERSION = 4;
+export const DETECTOR_VERSION = 5;
 
 export interface Params {
   /** Long side of the working image, in px. */
@@ -188,4 +188,95 @@ export const DEFAULT_PARAMS: Params = {
   straightFill: 0.96,
   blankFraction: 0.94,
   orderSlack: 0.12,
+};
+
+/** A piece of lettering: its box and the height of its capitals, as fractions of the page (height for `letter`). */
+export interface TextBlock { x0: number; y0: number; x1: number; y1: number; letter: number }
+
+/** Sizes are fractions of the page height unless noted. */
+export interface TextParams {
+  /** Radius of the surroundings a pixel is compared with, and how much darker or brighter ink must be. */
+  meanRadius: number;
+  inkContrast: number;
+  /** Letter height limits. */
+  minLetter: number;
+  maxLetter: number;
+  /** A piece may be this many times wider than high (letters that touch), and its ink fills between these shares of its box. */
+  maxWide: number;
+  minInk: number;
+  maxInk: number;
+  /** Lines: gap between pieces (in letter heights), height ratio, vertical drift, fewest letters. */
+  wordGap: number;
+  sameHeight: number;
+  lineDrift: number;
+  minLineLetters: number;
+  /** Lettering score a line needs, and the one at least one line of its block needs. */
+  weakLine: number;
+  sureLine: number;
+  /** Blocks: height ratio, gap between lines (in letter heights), fewest letters. */
+  blockHeights: number;
+  leading: number;
+  /** ...share of the shorter line that must lie over or under the other. */
+  overlap: number;
+  minBlockLetters: number;
+  /** Short words in a balloon of their own: letter count, lowest score, size against the page's usual letters (or `usualLetter`)... */
+  minShortLetters: number;
+  maxShortLetters: number;
+  shortLine: number;
+  shortSize: number;
+  usualLetter: number;
+  /** ...and this share of the surroundings (in letter heights) must be at least this bright (or as dark). */
+  shortPlain: number;
+  shortPad: number;
+  shortTone: number;
+  /** ...while this share of the ink is at least this dark (or as bright). */
+  shortFull: number;
+  /** ...and this share of the rows must cross three strokes or more. */
+  shortStrokes: number;
+  shortInk: number;
+  /** Trimming panels: how white (or black) paper is, share of a row that must be paper, most to take off a side (share of the page) for a panel and for a whole page. */
+  paper: number;
+  emptyShare: number;
+  maxTrim: number;
+  maxTrimPage: number;
+  /** Strip of a panel beyond a gutter: largest share of its side, and share of the strip another panel must cover. */
+  maxStrip: number;
+  stripTaken: number;
+}
+
+export const DEFAULT_TEXT_PARAMS: TextParams = {
+  meanRadius: 0.009,
+  inkContrast: 28,
+  minLetter: 0.0045,
+  maxLetter: 0.022,
+  maxWide: 8,
+  minInk: 0.12,
+  maxInk: 0.85,
+  wordGap: 1.3,
+  sameHeight: 1.6,
+  lineDrift: 0.3,
+  minLineLetters: 2,
+  weakLine: -3,
+  sureLine: -1,
+  blockHeights: 1.6,
+  leading: 1.2,
+  overlap: 0.4,
+  minBlockLetters: 4,
+  minShortLetters: 2,
+  maxShortLetters: 7,
+  shortLine: -7,
+  shortSize: 1.35,
+  usualLetter: 0.0081,
+  shortPlain: 0.75,
+  shortPad: 0.7,
+  shortTone: 225,
+  shortFull: 0.35,
+  shortStrokes: 0.6,
+  shortInk: 60,
+  paper: 215,
+  emptyShare: 0.99,
+  maxTrim: 0.05,
+  maxTrimPage: 0.25,
+  maxStrip: 0.3,
+  stripTaken: 0.8,
 };

@@ -78,6 +78,7 @@ fun LibraryScreen(app: App, onSeries: (String) -> Unit, onRead: (String) -> Unit
     var sortTitle by remember { mutableStateOf(app.settings.sortByTitle) }
     var defaultRtl by remember { mutableStateOf(app.settings.defaultRtl) }
     var around by remember { mutableStateOf(app.settings.surroundings) }
+    var textSize by remember { mutableStateOf(app.settings.textSize) }
     var showHidden by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
 
@@ -137,6 +138,7 @@ fun LibraryScreen(app: App, onSeries: (String) -> Unit, onRead: (String) -> Unit
                             onClick = { defaultRtl = !defaultRtl; app.settings.defaultRtl = defaultRtl; menu = false },
                         )
                         DropdownMenuItem(text = { Text("Around the panel: ${around.label}") }, onClick = { around = around.next(); app.settings.surroundings = around })
+                        DropdownMenuItem(text = { Text("Enlarge text: ${textSize.label}") }, onClick = { textSize = textSize.next(); app.settings.textSize = textSize })
                         DropdownMenuItem(text = { Text(if (showHidden) "Hide removed volumes" else "Show removed volumes") }, onClick = { showHidden = !showHidden; menu = false })
                     }
                 },

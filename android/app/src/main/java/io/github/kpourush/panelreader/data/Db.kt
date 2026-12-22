@@ -59,7 +59,11 @@ data class Comic(
 )
 
 @Entity(tableName = "detections", primaryKeys = ["comicId", "page"])
-data class DetectionRow(val comicId: String, val page: Int, val version: Int, val kind: String, val quads: String)
+data class DetectionRow(
+    val comicId: String, val page: Int, val version: Int, val kind: String, val quads: String,
+    /** Lettering on the page. */
+    @ColumnInfo(defaultValue = "[]") val text: String = "[]",
+)
 
 /** Hand-made panel fixes; they override detection. */
 @Entity(tableName = "overrides", primaryKeys = ["comicId", "page"])
@@ -96,7 +100,7 @@ interface LibraryDao {
     @Query("DELETE FROM overrides WHERE comicId = :comicId") suspend fun clearOverrides(comicId: String)
 }
 
-@Database(entities = [Series::class, Comic::class, DetectionRow::class, OverrideRow::class], version = 3, exportSchema = false)
+@Database(entities = [Series::class, Comic::class, DetectionRow::class, OverrideRow::class], version = 4, exportSchema = false)
 abstract class AppDb : RoomDatabase() {
     abstract fun dao(): LibraryDao
 
@@ -109,9 +113,13 @@ abstract class AppDb : RoomDatabase() {
             override fun migrate(db: SupportSQLiteDatabase) = db.execSQL("ALTER TABLE overrides ADD COLUMN version INTEGER NOT NULL DEFAULT 0")
         }
 
+        private val addText = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) = db.execSQL("ALTER TABLE detections ADD COLUMN text TEXT NOT NULL DEFAULT '[]'")
+        }
+
         @Volatile private var db: AppDb? = null
         fun get(ctx: Context): AppDb = db ?: synchronized(this) {
-            db ?: Room.databaseBuilder(ctx.applicationContext, AppDb::class.java, "panel-reader.db").addMigrations(addMissing, addFixVersion).build().also { db = it }
+            db ?: Room.databaseBuilder(ctx.applicationContext, AppDb::class.java, "panel-reader.db").addMigrations(addMissing, addFixVersion, addText).build().also { db = it }
         }
     }
 }
@@ -123,7 +131,14 @@ enum class Surroundings(val label: String, val dim: Float) {
     fun next() = entries[(ordinal + 1) % entries.size]
 }
 
-/** Small settings: the linked folder, default direction, surroundings, sort order. */
+/** How tall capitals should at least appear in panel view, in dp (times the phone's font size setting). */
+enum class TextSize(val label: String, val dp: Int) {
+    OFF("off", 0), NORMAL("normal", 10), LARGE("large", 13);
+
+    fun next() = entries[(ordinal + 1) % entries.size]
+}
+
+/** Small settings: the linked folder, default direction, surroundings, text size, sort order. */
 class Settings(ctx: Context) {
     private val sp = ctx.getSharedPreferences("settings", Context.MODE_PRIVATE)
     var treeUri: String?
@@ -135,6 +150,9 @@ class Settings(ctx: Context) {
     var surroundings: Surroundings
         get() = Surroundings.entries.firstOrNull { it.name == sp.getString("surroundings", null) } ?: Surroundings.DARK
         set(v) = sp.edit().putString("surroundings", v.name).apply()
+    var textSize: TextSize
+        get() = TextSize.entries.firstOrNull { it.name == sp.getString("textSize", null) } ?: TextSize.NORMAL
+        set(v) = sp.edit().putString("textSize", v.name).apply()
     var sortByTitle: Boolean
         get() = sp.getBoolean("sortTitle", false)
         set(v) = sp.edit().putBoolean("sortTitle", v).apply()

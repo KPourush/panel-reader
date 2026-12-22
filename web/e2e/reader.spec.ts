@@ -129,6 +129,32 @@ test('manga mode reverses tap sides and panel order', async ({ page }) => {
   await expectAt(page, 0, 0);
 });
 
+test('small lettering is enlarged below the panel, and can be switched off', async ({ page }, info) => {
+  await page.setViewportSize({ width: 412, height: 915 });
+  await page.goto('./');
+  await page.getByTestId('import').setInputFiles({ name: 'Letters.cbz', mimeType: 'application/zip', buffer: Buffer.from(zipSync({ '1.png': fx('lettering') })) });
+  await page.getByRole('button', { name: /Open Letters/ }).click();
+  await expectAt(page, 0, 0);
+  await expect(reader(page)).toHaveAttribute('data-enlarged', '3');
+  // The three balloons are on the screen, one above or beside the other, below the panel.
+  const crops = await Promise.all((await page.locator('.crop').all()).map(async (c) => (await c.boundingBox())!));
+  expect(crops).toHaveLength(3);
+  for (const c of crops) { expect(c.x).toBeGreaterThanOrEqual(0); expect(c.x + c.width).toBeLessThanOrEqual(412); expect(c.y + c.height).toBeLessThanOrEqual(915); }
+  await page.waitForTimeout(700);
+  await page.screenshot({ path: info.outputPath('textbox.png') });
+  await tapSide(page, 'right');
+  await expectAt(page, 0, 1);
+
+  await tapSide(page, 'left');
+  await page.mouse.click(206, 450);
+  await page.getByRole('button', { name: 'Enlarge text: normal' }).click();
+  await expect(reader(page)).toHaveAttribute('data-enlarged', '3');
+  await page.getByRole('button', { name: 'Enlarge text: large' }).click();
+  await expect(reader(page)).toHaveAttribute('data-enlarged', '0');
+  await page.reload();
+  await expect(reader(page)).toHaveAttribute('data-enlarged', '0'); // remembered
+});
+
 test('works offline after the first visit', async ({ page, context }) => {
   await page.goto('./');
   await page.evaluate(() => navigator.serviceWorker.ready.then(() => true));

@@ -12,6 +12,8 @@ export interface PageSpec {
   truth: [number, number, number, number][];
   /** Expected page kind (panels / splash / no-gutter). */
   kind: string;
+  /** Expected lettering: one box per balloon or caption, where the page has real letters. */
+  text?: [number, number, number, number][];
 }
 
 type Style = 'ink' | 'color';
@@ -267,6 +269,31 @@ function tilted(): PageSpec {
   return { name: 'tilted', rtl: false, canvas: cv, truth: polys.map((p) => bounds(p, w, h)), kind: 'panels' };
 }
 
+/** Balloons and captions with real letters, at the size printed comics have (0.9% of the page height). */
+function lettering(): PageSpec {
+  const w = 1040, h = 1600;
+  const rnd = mulberry32(31);
+  const cv = new Canvas(w, h, WHITE);
+  const polys = [rectPoly(50, 50, 990, 520), rectPoly(50, 545, 508, 1040), rectPoly(532, 545, 990, 1040), rectPoly(50, 1065, 990, 1550)];
+  for (const p of polys) drawPanel(cv, p, 'color', rnd);
+  const text: [number, number, number, number][] = [];
+  const say = (cx: number, cy: number, lines: string[], ground: RGB | null, ink: RGB) => {
+    const k = 2, lead = 20, wide = Math.max(...lines.map((l) => l.length * 6 - 1)) * k, high = (lines.length - 1) * lead + 7 * k;
+    if (ground === WHITE) { cv.fillEllipse(cx, cy, wide * 0.72 + 3, high * 0.8 + 23, BLACK); cv.fillEllipse(cx, cy, wide * 0.72, high * 0.8 + 20, WHITE); }
+    else if (ground) cv.rect(cx - wide / 2 - 14, cy - high / 2 - 12, cx + wide / 2 + 14, cy + high / 2 + 12, ground);
+    lines.forEach((l, i) => cv.text(l, Math.round(cx - ((l.length * 6 - 1) * k) / 2), Math.round(cy - high / 2 + i * lead), k, ink));
+    text.push([(cx - wide / 2) / w, (cy - high / 2) / h, (cx + wide / 2) / w, (cy + high / 2) / h]);
+  };
+  say(230, 140, ['WHERE DID THE', 'OTHERS GO. THEY', 'WERE HERE A', 'MOMENT AGO.'], WHITE, BLACK);
+  say(560, 330, ['OVER THE HILL AND', 'DOWN TO THE RIVER.'], WHITE, BLACK);
+  say(850, 150, ['THEN WE SHOULD', 'FOLLOW THEM', 'BEFORE NIGHT.'], WHITE, BLACK);
+  say(200, 610, ['LATER THAT EVENING', 'BY THE OLD MILL.'], [28, 28, 34], WHITE);
+  say(280, 900, ['NO!'], WHITE, BLACK);
+  say(760, 660, ['I CAN SEE THE', 'LIGHT FROM UP', 'HERE. HURRY!'], WHITE, BLACK);
+  cv.noise(6, rnd);
+  return { name: 'lettering', rtl: false, canvas: cv, truth: polys.map((p) => bounds(p, w, h)), kind: 'panels', text };
+}
+
 export function allPages(): PageSpec[] {
   return [
     simple('grid-2x3', 1000, 1500, [2, 2, 2], 'color', 1),
@@ -285,5 +312,6 @@ export function allPages(): PageSpec[] {
     staggered(),
     insets(),
     tilted(),
+    lettering(),
   ];
 }

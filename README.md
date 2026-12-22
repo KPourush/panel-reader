@@ -35,6 +35,12 @@ Android app or web app. No account, no uploads, nothing leaves your phone.
 
 On a phone, a full comic page is too small to read. Zooming and panning by hand on every page gets old fast. Panel Reader finds the panels on each page and shows them one at a time, in reading order, filling the screen.
 
+A wide panel already fills the width of the page, so zooming to it barely helps. For those, the balloons and captions are shown again below the panel, enlarged until they are easy to read:
+
+<p align="center">
+<img src=".github/assets/textbox.png" width="270" alt="A wide panel with its three speech balloons enlarged below it">
+</p>
+
 ## Highlights
 
 <table>
@@ -44,6 +50,7 @@ On a phone, a full comic page is too small to read. Zooming and panning by hand 
 ### 🔍 Panel by panel
 - Tap right for the next panel, left for the previous one
 - Smooth zoom; keep the rest of the page visible, dim it, or black it out (Android)
+- **Small lettering is enlarged** below or beside the panel, in reading order
 - Last panel → first panel of the next page
 - Double-tap for the full page
 - Western or manga order, per comic
@@ -95,7 +102,7 @@ The app keeps access to that folder for good: no reconnecting, and new volumes s
 
 Updates install over the old version and keep your progress and panel fixes. Only the early debug builds (`panel-reader-debug-apk`) have to be uninstalled first, which clears their progress.
 
-**Controls:** tap right / left (or swipe) for the next / previous panel, pinch to zoom, double-tap for the full page, long-press to fix panels, tap the middle for the page slider and settings (including **Rest of page**: dark, visible or dimmed). The volume keys also turn panels.
+**Controls:** tap right / left (or swipe) for the next / previous panel, pinch to zoom, double-tap for the full page, long-press to fix panels, tap the middle for the page slider and settings (including **Rest of page**: dark, visible or dimmed, and **Enlarge text**: normal, large or off). The volume keys also turn panels.
 
 ### Web app
 
@@ -139,7 +146,9 @@ flowchart LR
     G --> H[Reading order<br>rows, then columns]
 ```
 
-Splash pages count as one panel. Pages where some panels bleed off the edge use the white or black paper on the rest of the border as the gutter. Detection runs in the background and is cached per page.
+Splash pages count as one panel. Pages where some panels bleed off the edge use the white or black paper on the rest of the border as the gutter. Empty paper around a panel is trimmed off, so the art reaches the edges of the screen. Detection runs in the background and is cached per page.
+
+Lettering is found by shape, not read: small, level, evenly spaced pieces of strong contrast on an even ground. If its capitals would be under about 10 dp high on your screen (13 with **large**), the reader picks the layout that makes them readable with the fewest extra taps: enlarged below the panel, beside it, or the panel itself in zoomed steps.
 
 ## Known limits
 
@@ -153,6 +162,10 @@ Splash pages count as one panel. Pages where some panels bleed off the edge use 
 | Long straight lines in the art (doors, windows, horizons, beams) | Sometimes one panel too many |
 | Borderless art, or art crossing a gutter | Merged into one panel |
 | A speech bubble bridging a *slanted* gutter, or one wider than ~40% of the panel | Merged into one panel |
+| Hand-drawn sound effects, very large or strongly slanted lettering | Not enlarged; still visible in the panel |
+| Lettering in other scripts (such as Japanese) | Mostly not found, so not enlarged; tuned on English comics |
+| Teeth, windows and similar rows of shapes | Now and then enlarged as if they were text |
+| Pages of solid text (credits, scripts) | Cut into many pieces; double-tap for the full page and pinch |
 | Art that bleeds off every edge, with no border lines inside | Whole page as one panel |
 
 Long-press the page to fix it. The fix is saved for that page. On Android, when an update detects the same panels as your fix, it switches to the detected edges; if your panels differ, yours stay.
@@ -174,7 +187,7 @@ npm run fixtures   # regenerate fixtures/ (synthetic pages + expected output)
 node scripts/inspect-cbz.ts <file.cbz> <outdir>   # contact sheets of detected panels, for tuning
 ```
 
-- `web/src/detect/` is the detector: a pure function (pixels in, ordered quads out). Thresholds live in `DEFAULT_PARAMS` (`types.ts`); bump `DETECTOR_VERSION` when results change so cached pages are re-detected.
+- `web/src/detect/` is the detector: pure functions (pixels in, ordered quads and lettering out). `text.ts` finds the lettering, `layout.ts` decides how a panel is shown. Thresholds live in `DEFAULT_PARAMS` (`types.ts`); bump `DETECTOR_VERSION` when results change so cached pages are re-detected.
 - `android/` is the Kotlin + Compose app. `android/app/src/main/java/.../detect/` is a line-for-line port of the detector; keep the two in step.
 - `fixtures/` holds generated test pages (no copyrighted art) with their expected panels. Both detectors must match the same expected output.
 

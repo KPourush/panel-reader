@@ -37,6 +37,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -50,7 +51,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.lerp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
@@ -60,6 +64,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.input.key.Key
@@ -86,6 +91,10 @@ import io.github.kpourush.panelreader.data.Source
 import io.github.kpourush.panelreader.data.decodePage
 import io.github.kpourush.panelreader.detect.Box as QBox
 import io.github.kpourush.panelreader.detect.PageKind
+import io.github.kpourush.panelreader.detect.Screen
+import io.github.kpourush.panelreader.detect.Stop
+import io.github.kpourush.panelreader.detect.assignText
+import io.github.kpourush.panelreader.detect.layoutPanel
 import io.github.kpourush.panelreader.detect.quadBounds
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -101,6 +110,7 @@ private class PageView(val page: Int, val image: ImageBitmap, val panels: PagePa
 
 private const val MOVE_MS = 650
 private const val PAGE_FADE_MS = 350
+private const val TEXT_FADE_MS = 200
 private val Glide = CubicBezierEasing(0.45f, 0f, 0.15f, 1f)
 
 /** What the reader looks at: scale, the page point (px) in the middle of the screen, the lit quad (normalised) and the dimming around it. */
@@ -113,10 +123,33 @@ private fun between(a: Camera, b: Camera, t: Float) = Camera(
     a.quad.zip(b.quad) { p, q -> lerp(p, q, t) }, lerp(a.dim, b.dim, t),
 )
 
-/** Camera that fits rect r (normalised) of a W x H image into a vw x vh viewport with a margin. */
-private fun fit(r: QBox, W: Int, H: Int, vw: Float, vh: Float, margin: Float, quad: List<Offset>, dim: Float): Camera {
-    val rw = max(1e-6, (r.x1 - r.x0) * W).toFloat(); val rh = max(1e-6, (r.y1 - r.y0) * H).toFloat()
-    return Camera(min((vw - 2 * margin) / rw, (vh - 2 * margin) / rh), ((r.x0 + r.x1) / 2 * W).toFloat(), ((r.y0 + r.y1) / 2 * H).toFloat(), quad, dim)
+/** Camera for a stop on a W x H image in a vw x vh viewport. */
+private fun camera(s: Stop, W: Int, H: Int, vw: Int, vh: Int, quad: List<Offset>, dim: Float) = Camera(
+    s.scale.toFloat(), ((s.view.x0 + s.view.x1) / 2 * W + (vw / 2.0 - s.cx) / s.scale).toFloat(), ((s.view.y0 + s.view.y1) / 2 * H + (vh / 2.0 - s.cy) / s.scale).toFloat(), quad, dim,
+)
+
+/** The panel's lettering, enlarged, on black. Moves along with a pinch zoom. */
+private fun DrawScope.drawText(v: PageView, stop: Stop, alpha: Float, zoom: Float, pan: Offset, corner: Float) {
+    val b = stop.box ?: return
+    if (alpha <= 0f) return
+    drawContext.canvas.saveLayer(Rect(Offset.Zero, size), Paint().apply { this.alpha = alpha })
+    translate(pan.x, pan.y) {
+        scale(zoom, zoom, pivot = Offset.Zero) {
+            drawRect(Color.Black, Offset(b.x0.toFloat(), b.y0.toFloat()), Size((b.x1 - b.x0).toFloat(), (b.y1 - b.y0).toFloat()))
+            for ((from, to) in stop.text) {
+                val s = ((to.x1 - to.x0) / ((from.x1 - from.x0) * v.image.width)).toFloat()
+                val frame = Rect(to.x0.toFloat(), to.y0.toFloat(), to.x1.toFloat(), to.y1.toFloat())
+                clipPath(Path().apply { addRoundRect(RoundRect(frame, CornerRadius(corner))) }) {
+                    translate(frame.left - s * (from.x0 * v.image.width).toFloat(), frame.top - s * (from.y0 * v.image.height).toFloat()) {
+                        scale(s, s, pivot = Offset.Zero) {
+                            drawImage(v.image, dstOffset = IntOffset.Zero, dstSize = IntSize(v.image.width, v.image.height), filterQuality = FilterQuality.High)
+                        }
+                    }
+                }
+            }
+        }
+    }
+    drawContext.canvas.restore()
 }
 
 private fun DrawScope.drawPage(v: PageView, cam: Camera, zoom: Float, pan: Offset) {
@@ -162,12 +195,15 @@ fun ReaderScreen(app: App, comicId: String, onBack: () -> Unit, onOpen: (String)
     val cache = remember(comicId) { HashMap<Int, ImageBitmap>() }
     var view by remember(comicId) { mutableStateOf<PageView?>(null) }
     var panel by remember(comicId) { mutableIntStateOf(0) }
+    /** Step within the panel; -1 = the last one. */
+    var stop by remember(comicId) { mutableIntStateOf(0) }
     var fullPage by remember(comicId) { mutableStateOf(false) }
     var chrome by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf(false) }
     var toast by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var around by remember { mutableStateOf(app.settings.surroundings) }
+    var textSize by remember { mutableStateOf(app.settings.textSize) }
     var endArmed by remember(comicId) { mutableStateOf(false) }
     var seriesTitle by remember { mutableStateOf("") }
     /** Page that could not be shown; next/previous step over it. */
@@ -180,6 +216,19 @@ fun ReaderScreen(app: App, comicId: String, onBack: () -> Unit, onOpen: (String)
     var viewport by remember { mutableStateOf(IntSize.Zero) }
 
     fun rtl() = comic?.rtl ?: app.settings.defaultRtl
+
+    // How the current panel is shown: one or more stops, with its lettering enlarged where it would be too small.
+    val texts by remember(comicId) { derivedStateOf { view?.panels?.let { assignText(it.quads, it.text) } ?: emptyList() } }
+    val stops by remember(comicId, density) {
+        derivedStateOf {
+            val v = view; val q = v?.panels?.quads?.getOrNull(panel)
+            if (q == null || viewport == IntSize.Zero) emptyList() else {
+                val screen = with(density) { Screen(viewport.width.toDouble(), viewport.height.toDouble(), (textSize.dp * fontScale * this.density).toDouble(), 8.dp.toPx().toDouble()) }
+                layoutPanel(quadBounds(q), texts.getOrElse(panel) { emptyList() }, v.image.width.toDouble(), v.image.height.toDouble(), screen, rtl())
+            }
+        }
+    }
+    fun at() = if (stop < 0) stops.size - 1 else min(stop, stops.size - 1)
 
     fun flash(msg: String) {
         toast = msg
@@ -217,6 +266,7 @@ fun ReaderScreen(app: App, comicId: String, onBack: () -> Unit, onOpen: (String)
                 cache[p] = img
                 view = PageView(p, img, pp)
                 panel = if (want < 0) pp.quads.size - 1 else want.coerceIn(0, max(0, pp.quads.size - 1))
+                stop = if (want < 0) -1 else 0
                 error = null; bad = null
                 prefetch(p + 1)
             } catch (e: Exception) {
@@ -274,9 +324,10 @@ fun ReaderScreen(app: App, comicId: String, onBack: () -> Unit, onOpen: (String)
         bad?.let { if (it < c.pageCount - 1) load(it + 1, 0) else atEnd(); return }
         val v = view ?: return
         val n = v.panels.quads.size
-        val atLast = v.page == c.pageCount - 1 && (fullPage || panel >= n - 1)
+        val atLast = v.page == c.pageCount - 1 && (fullPage || (panel >= n - 1 && at() >= stops.size - 1))
         if (!atLast) endArmed = false
-        if (!fullPage && panel < n - 1) { panel++; return }
+        if (!fullPage && at() < stops.size - 1) { stop = at() + 1; return }
+        if (!fullPage && panel < n - 1) { panel++; stop = 0; return }
         if (v.page < c.pageCount - 1) load(v.page + 1, 0) else atEnd()
     }
 
@@ -284,7 +335,8 @@ fun ReaderScreen(app: App, comicId: String, onBack: () -> Unit, onOpen: (String)
         endArmed = false
         bad?.let { if (it > 0) load(it - 1, if (fullPage) 0 else -1); return }
         val v = view ?: return
-        if (!fullPage && panel > 0) { panel--; return }
+        if (!fullPage && at() > 0) { stop = at() - 1; return }
+        if (!fullPage && panel > 0) { panel--; stop = -1; return }
         if (v.page > 0) load(v.page - 1, if (fullPage) 0 else -1) else flash("First page")
     }
 
@@ -318,18 +370,23 @@ fun ReaderScreen(app: App, comicId: String, onBack: () -> Unit, onOpen: (String)
     var to by remember(comicId) { mutableStateOf<Camera?>(null) }
     val t = remember(comicId) { Animatable(1f) }
     val fade = remember(comicId) { Animatable(1f) }
-    val margin = with(density) { 10.dp.toPx() }
+    /** Enlarged lettering on the screen; fades in once the camera has arrived. */
+    var lettering by remember(comicId) { mutableStateOf<Stop?>(null) }
+    val textFade = remember(comicId) { Animatable(0f) }
     val v0 = view
-    val target = if (v0 == null || viewport == IntSize.Zero) null else {
+    val vw = viewport.width; val vh = viewport.height
+    val goalStop = when {
+        v0 == null || viewport == IntSize.Zero -> null
+        fullPage || stops.isEmpty() -> Stop(QBox(0.0, 0.0, 1.0, 1.0), min(vw / v0.image.width.toDouble(), vh / v0.image.height.toDouble()), vw / 2.0, vh / 2.0)
+        else -> stops[at()]
+    }
+    val target = if (v0 == null || goalStop == null) null else {
         val qs = v0.panels.quads
         val q = if (fullPage || qs.isEmpty()) null else qs[panel.coerceIn(0, qs.size - 1)]
-        val lit = q?.takeIf { it.size == 4 && qs.size > 1 }?.map { Offset(it.x.toFloat(), it.y.toFloat()) }
-        fit(
-            if (q == null) QBox(0.0, 0.0, 1.0, 1.0) else quadBounds(q), v0.image.width, v0.image.height,
-            viewport.width.toFloat(), viewport.height.toFloat(), margin, lit ?: WHOLE, if (lit == null) 0f else around.dim,
-        )
+        val lit = q?.takeIf { it.size == 4 && (qs.size > 1 || quadBounds(it) != QBox(0.0, 0.0, 1.0, 1.0)) }?.map { Offset(it.x.toFloat(), it.y.toFloat()) }
+        camera(goalStop, v0.image.width, v0.image.height, vw, vh, lit ?: WHOLE, if (lit == null) 0f else around.dim)
     }
-    LaunchedEffect(target, v0, settle) {
+    LaunchedEffect(target, goalStop, v0, settle) {
         val goal = target ?: return@LaunchedEffect
         val a = from; val b = to; val old = shown
         // Where the camera is right now, with any pinch zoom folded in.
@@ -341,16 +398,26 @@ fun ReaderScreen(app: App, comicId: String, onBack: () -> Unit, onOpen: (String)
                 cy = c.cy + (viewport.height / 2f * (1 - zoom) - pan.y) / s,
             )
         }
+        val still = b == goal && t.value == 1f && zoom == 1f && pan == Offset.Zero
         zoom = 1f; pan = Offset.Zero
         if (old == null || old.page != v0?.page) {
-            t.snapTo(1f); fade.snapTo(0f)
+            t.snapTo(1f); fade.snapTo(0f); textFade.snapTo(0f)
+            lettering = null
             leaving = old?.let { it to now }
             from = goal; to = goal; shown = v0
+            if (goalStop?.box != null) delay(PAGE_FADE_MS.toLong())
+        } else if (still) {
+            // Only the lettering changes: the next part of a long text.
+            from = goal; to = goal; shown = v0
+            textFade.animateTo(0f, tween(TEXT_FADE_MS / 2))
         } else {
+            launch { textFade.animateTo(0f, tween(TEXT_FADE_MS / 2)) }
             t.snapTo(0f)
             from = now; to = goal; shown = v0
             t.animateTo(1f, tween(MOVE_MS, easing = Glide))
         }
+        lettering = goalStop
+        if (goalStop?.box != null) textFade.animateTo(1f, tween(TEXT_FADE_MS))
     }
     LaunchedEffect(shown?.page) {
         if (shown == null) return@LaunchedEffect
@@ -431,6 +498,7 @@ fun ReaderScreen(app: App, comicId: String, onBack: () -> Unit, onOpen: (String)
                 drawPage(page, cam, zoom, pan)
                 drawContext.canvas.restore()
             }
+            lettering?.let { drawText(page, it, textFade.value, zoom, pan, 6.dp.toPx()) }
         }
         if (v == null && error == null) CircularProgressIndicator(Modifier.align(Alignment.Center))
         error?.let {
@@ -478,6 +546,7 @@ fun ReaderScreen(app: App, comicId: String, onBack: () -> Unit, onOpen: (String)
                     OutlinedButton(onClick = { fullPage = !fullPage }) { Text(if (fullPage) "Panels" else "Full page", fontSize = 13.sp) }
                     OutlinedButton(onClick = { chrome = false; editing = true }) { Text("Edit", fontSize = 13.sp) }
                     OutlinedButton(onClick = { around = around.next(); app.settings.surroundings = around }) { Text("Rest of page: ${around.label}", fontSize = 13.sp) }
+                    OutlinedButton(onClick = { textSize = textSize.next(); app.settings.textSize = textSize; stop = 0 }) { Text("Enlarge text: ${textSize.label}", fontSize = 13.sp) }
                 }
             }
         }

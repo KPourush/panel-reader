@@ -119,3 +119,8 @@ export function mergeQuads(quads: Pt[][]): Quad {
   }
   return normaliseQuad(q);
 }
+
+/** Is this quad an upright box? */
+export function isRect(q: Pt[]): boolean {
+  return q[0][1] === q[1][1] && q[1][0] === q[2][0] && q[2][1] === q[3][1] && q[3][0] === q[0][0];
+}

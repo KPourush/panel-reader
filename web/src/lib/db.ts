@@ -1,5 +1,5 @@
 /** Minimal promise wrapper around IndexedDB. Stores: comics, detections, overrides, settings. */
-import type { Quad, PageKind } from '../detect/types.ts';
+import type { Quad, PageKind, TextBlock } from '../detect/types.ts';
 import type { LinkedSource, PageRef } from './pages.ts';
 
 export type Dir = 'ltr' | 'rtl';
@@ -38,7 +38,7 @@ export interface Comic {
   fullPage: boolean;
 }
 
-export interface DetectionRecord { key: string; v: number; kind: PageKind; quads: Quad[] }
+export interface DetectionRecord { key: string; v: number; kind: PageKind; quads: Quad[]; text: TextBlock[] }
 export interface OverrideRecord { key: string; quads: Quad[]; updatedAt: number }
 
 type StoreName = 'comics' | 'series' | 'detections' | 'overrides' | 'settings';
@@ -101,6 +101,16 @@ export async function getDefaultDir(): Promise<Dir> {
 }
 export async function setDefaultDir(d: Dir): Promise<void> {
   await put('settings', d, 'defaultDir');
+}
+
+/** How tall capitals should at least appear in panel view, in CSS px. 0 = lettering is never enlarged. */
+export const TEXT_SIZES = { off: 0, normal: 10, large: 13 };
+export type TextSize = keyof typeof TEXT_SIZES;
+export async function getTextSize(): Promise<TextSize> {
+  return (await get<TextSize>('settings', 'textSize')) ?? 'normal';
+}
+export async function setTextSize(t: TextSize): Promise<void> {
+  await put('settings', t, 'textSize');
 }
 
 export async function updateComic(id: string, patch: Partial<Comic>): Promise<Comic | undefined> {
