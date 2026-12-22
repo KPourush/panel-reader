@@ -16,7 +16,7 @@
   ]
  },
  "golden": {
-  "detectorVersion": 2,
+  "detectorVersion": 3,
   "kind": "no-gutter",
   "quads": [
    [

@@ -34,7 +34,7 @@
   ]
  },
  "golden": {
-  "detectorVersion": 2,
+  "detectorVersion": 3,
   "kind": "panels",
   "quads": [
    [

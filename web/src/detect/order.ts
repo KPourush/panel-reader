@@ -40,6 +40,13 @@ function cut(items: Item[], rtl: boolean, slack: number, out: number[]): void {
     }
     return;
   }
+  // An inset overlaps the panel it sits on: read the panel underneath first.
+  const base = items.find((a) => items.some((b) => b !== a && area(b) < area(a) && overlap(a, b) >= 0.8 * area(b)) && items.every((b) => area(b) <= area(a)));
+  if (base) {
+    out.push(base.i);
+    cut(items.filter((it) => it !== base), rtl, slack, out);
+    return;
+  }
   // No clean cut: top-to-bottom by centre, then by x.
   const sorted = items.slice().sort((p, q) => {
     const dy = (p.y0 + p.y1) / 2 - (q.y0 + q.y1) / 2;
@@ -48,6 +55,14 @@ function cut(items: Item[], rtl: boolean, slack: number, out: number[]): void {
     return rtl ? -dx : dx;
   });
   for (const s of sorted) out.push(s.i);
+}
+
+function area(b: Box): number {
+  return (b.x1 - b.x0) * (b.y1 - b.y0);
+}
+
+function overlap(a: Box, b: Box): number {
+  return Math.max(0, Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0)) * Math.max(0, Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0));
 }
 
 function shrunk(it: Item, vertical: boolean, slack: number): [number, number] {

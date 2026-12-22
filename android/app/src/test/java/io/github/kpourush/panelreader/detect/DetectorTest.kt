@@ -79,7 +79,7 @@ class DetectorTest {
     fun cutsBubblesThatBridgeGutters() {
         val fx = load(File(root, "expected/bubbles.json"))
         assertEquals(4, detectRegions(fx.img).quads.size)
-        assertEquals(2, detectRegions(fx.img, Params(splitRatio = 0.0)).quads.size)
+        assertEquals(2, detectRegions(fx.img, Params(splitRatio = 0.0, cutScore = 2.0, cutScoreSmall = 2.0, cutScorePage = 2.0, insetScore = 2.0)).quads.size)
     }
 
     @Test

@@ -14,7 +14,7 @@ class Grey(val w: Int, val h: Int, val g: ByteArray) {
     fun at(i: Int): Int = g[i].toInt() and 0xff
 }
 
-private fun jsRound(v: Double): Int = Math.floor(v + 0.5).toInt()
+internal fun jsRound(v: Double): Int = Math.floor(v + 0.5).toInt()
 
 /** Box-filter downscale to grey. Integer maths so it matches the web version exactly. */
 fun toGrey(img: RgbaImage, targetLongSide: Int): Grey {
@@ -71,8 +71,11 @@ fun estimateGutter(grey: Grey, p: Params): Gutter {
     }
     if (total == 0) return Gutter(0, 0.0, GutterMode.NONE)
     val level = medianOf(hist, 0, 255)
+    // A mid-tone level is only a gutter if the border is really flat; otherwise it is just art.
+    val paper = level >= p.paperLevel || level <= 255 - p.paperLevel
+    val near = if (paper) tol else p.colorGutterTolerance
     var agree = 0
-    for (v in max(0, level - tol)..min(255, level + tol)) agree += hist[v]
+    for (v in max(0, level - near)..min(255, level + near)) agree += hist[v]
     if (agree.toDouble() / total >= p.minBorderAgreement) return Gutter(level, agree.toDouble() / total, GutterMode.FULL)
     var white = 0; var black = 0
     for (v in p.paperLevel until 256) white += hist[v]
@@ -283,7 +286,7 @@ private fun boxGap(a: Blob, b: Blob): Int {
 }
 
 /** Quad around a blob, from the convex hull of its pixel corners. Normalised by w,h. */
-private fun blobQuad(labels: IntArray, w: Int, h: Int, b: Blob): Quad {
+private fun blobQuad(labels: IntArray, w: Int, h: Int, b: Region, minCover: Double): Quad? {
     val pts = ArrayList<Pt>()
     for (y in b.y0..b.y1) {
         var xl = -1; var xr = -1
@@ -303,7 +306,17 @@ private fun blobQuad(labels: IntArray, w: Int, h: Int, b: Blob): Quad {
         Pt(b.x0.toDouble(), b.y0.toDouble()), Pt(b.x1 + 1.0, b.y0.toDouble()),
         Pt(b.x1 + 1.0, b.y1 + 1.0), Pt(b.x0.toDouble(), b.y1 + 1.0),
     )
-    return normaliseQuad(poly.map { Pt(clamp01(it.x / w), clamp01(it.y / h)) })
+    val norm = normaliseQuad(poly.map { Pt(clamp01(it.x / w), clamp01(it.y / h)) })
+    // An L-shaped or ragged blob can get a quad that cuts through it: null then.
+    var own = 0; var inside = 0
+    for (y in b.y0..b.y1 step 2) {
+        for (x in b.x0..b.x1 step 2) {
+            if (labels[y * w + x] != b.id) continue
+            own++
+            if (insideQuad(norm, (x + 0.5) / w, (y + 0.5) / h)) inside++
+        }
+    }
+    return if (inside >= minCover * own) norm else null
 }
 
 fun insideQuad(q: Quad, x: Double, y: Double): Boolean {
@@ -359,7 +372,12 @@ fun detectRegions(img: RgbaImage, p: Params = Params()): Detection {
     val w = grey.w; val h = grey.h
     val full = rectQuad(0.0, 0.0, 1.0, 1.0)
     val gut = estimateGutter(grey, p)
-    if (gut.mode == GutterMode.NONE) return Detection(listOf(full), PageKind.NO_GUTTER, gut.level)
+    // No usable gutter: the whole page is one region; only border lines can split it.
+    fun wholePage(): Detection {
+        val parts = splitAll(IntArray(w * h) { 1 }, grey, listOf(Region(1, 0, 0, w - 1, h - 1)), 2, p)
+        return if (parts.size > 1) Detection(parts, PageKind.PANELS, gut.level) else Detection(listOf(full), PageKind.NO_GUTTER, gut.level)
+    }
+    if (gut.mode == GutterMode.NONE) return wholePage()
 
     val content = ByteArray(w * h)
     for (i in 0 until w * h) content[i] = if (abs(grey.at(i) - gut.level) > p.gutterTolerance) 1 else 0
@@ -417,23 +435,79 @@ fun detectRegions(img: RgbaImage, p: Params = Params()): Detection {
         target.y1 = max(target.y1, s.y1)
     }
 
-    for (b in big) {
-        if (b.area > p.splashFraction * pageArea) {
-            return Detection(listOf(blobQuad(labels, w, h, b)), PageKind.SPLASH, gut.level)
-        }
-    }
-    val quads = big.map { blobQuad(labels, w, h, it) }
     if (gut.mode == GutterMode.PARTIAL) {
         // On a mixed page the "gutter" may really be white/black areas of the art. Only trust the
-        // result if it is several solid, panel-like blobs; otherwise show the whole page.
-        if (big.size < 2) return Detection(listOf(full), PageKind.NO_GUTTER, gut.level)
+        // result if it is several solid, panel-like blobs; otherwise start from the whole page.
+        if (big.size < 2) return wholePage()
+        val quads = big.map { blobQuad(labels, w, h, it.region(), 0.0)!! }
         for (i in big.indices) {
             val qa = abs(quadArea(quads[i])) * w * h
-            if (qa <= 0 || big[i].area / qa < p.minPartialSolidity) return Detection(listOf(full), PageKind.NO_GUTTER, gut.level)
+            if (qa <= 0 || big[i].area / qa < p.minPartialSolidity) return wholePage()
         }
-        if (maxOverlap(quads) > p.maxPartialOverlap) return Detection(listOf(full), PageKind.NO_GUTTER, gut.level)
+        if (maxOverlap(quads) > p.maxPartialOverlap) return wholePage()
     }
-    return Detection(quads, PageKind.PANELS, gut.level)
+    var quads = splitAll(labels, grey, big.map { it.region() }, nextId, p)
+    if (quads.size == 1) {
+        val b = quadBounds(quads[0])
+        quads = listOf(rectQuad(b.x0, b.y0, b.x1, b.y1))
+    }
+    val splash = quads.size == 1 && big.any { it.area > p.splashFraction * pageArea }
+    return Detection(quads, if (splash) PageKind.SPLASH else PageKind.PANELS, gut.level)
+}
+
+private fun Blob.region() = Region(id, x0, y0, x1, y1)
+
+/** Split every region along border lines and return one quad per part. */
+private fun splitAll(labels: IntArray, grey: Grey, regions: List<Region>, firstId: Int, p: Params): List<Quad> {
+    val w = grey.w; val h = grey.h
+    val edges = edgeMap(grey, p)
+    var id = firstId
+    val quads = ArrayList<Quad>()
+    val ragged = ArrayList<Quad>()
+    for (r in regions) {
+        val parts = splitByLines(labels, edges, w, h, r, { id++ }, p)
+        for (q in parts) {
+            val box = rectQuad(q.x0.toDouble() / w, q.y0.toDouble() / h, (q.x1 + 1.0) / w, (q.y1 + 1.0) / h)
+            if (parts.size > 1) {
+                // Parts were cut along straight lines, so their boxes fit.
+                if (!isBlank(labels, edges, w, q, p)) quads.add(box)
+                continue
+            }
+            // Untouched blobs keep their own shape, unless it is not panel-like.
+            val quad = blobQuad(labels, w, h, q, p.minQuadCover)
+            if (quad != null && abs(quadArea(quad)) >= p.minQuadFill * quadArea(box)) {
+                var own = 0
+                for (y in q.y0..q.y1) for (x in q.x0..q.x1) if (labels[y * w + x] == q.id) own++
+                quads.add(if (own >= p.minQuadSolid * abs(quadArea(quad)) * w * h) quad else box)
+            } else ragged.add(box)
+        }
+    }
+    // Pieces of one borderless panel (art and balloons on white paper) overlap: join them.
+    var i = 0
+    while (i < ragged.size) {
+        var j = i + 1
+        while (j < ragged.size) {
+            val a = ragged[i]; val b = ragged[j]
+            val ox = min(a[2].x, b[2].x) - max(a[0].x, b[0].x); val oy = min(a[2].y, b[2].y) - max(a[0].y, b[0].y)
+            if (ox <= 0 || oy <= 0 || ox * oy < 0.4 * min(quadArea(a), quadArea(b))) { j++; continue }
+            ragged[i] = rectQuad(min(a[0].x, b[0].x), min(a[0].y, b[0].y), max(a[2].x, b[2].x), max(a[2].y, b[2].y))
+            ragged.removeAt(j)
+            j = i + 1
+        }
+        i++
+    }
+    val all = quads + ragged
+    return all.ifEmpty { listOf(rectQuad(0.0, 0.0, 1.0, 1.0)) }
+}
+
+private fun isBlank(labels: IntArray, edges: ByteArray, w: Int, r: Region, p: Params): Boolean {
+    var own = 0; var flat = 0
+    for (y in r.y0..r.y1) for (x in r.x0..r.x1) {
+        if (labels[y * w + x] != r.id) continue
+        own++
+        if ((edges[y * w + x].toInt() and 12) == 12) flat++
+    }
+    return flat >= p.blankFraction * own
 }
 
 /** Image pixels in, quads in reading order out. */

@@ -26,13 +26,14 @@ class Detection(
 )
 
 /** Bump when detection output changes, to invalidate cached results. Same as the web app. */
-const val DETECTOR_VERSION = 2
+const val DETECTOR_VERSION = 3
 
 /** See web/src/detect/types.ts for what each parameter does. */
 data class Params(
     val targetLongSide: Int = 1000,
     val borderBand: Int = 4,
     val gutterTolerance: Int = 48,
+    val colorGutterTolerance: Int = 16,
     val minBorderAgreement: Double = 0.6,
     val minPartialAgreement: Double = 0.2,
     val paperLevel: Int = 200,
@@ -45,5 +46,28 @@ data class Params(
     val splitRatio: Double = 0.4,
     val splitWindowFraction: Double = 0.04,
     val maxSplits: Int = 32,
+    val lineContrast: Int = 24,
+    val lineRunFraction: Double = 0.06,
+    val lineGap: Int = 3,
+    val lineReach: Int = 2,
+    val cutScore: Double = 0.75,
+    val cutScoreSmall: Double = 0.92,
+    val largeRegion: Double = 0.4,
+    val cutMinSupport: Double = 0.6,
+    val minCutSide: Double = 0.09,
+    val cutScorePage: Double = 0.62,
+    val cutMinSupportPage: Double = 0.5,
+    val maxLineSplits: Int = 40,
+    val insetScore: Double = 0.85,
+    val minInsetSide: Double = 0.12,
+    val minInsetFraction: Double = 0.03,
+    val maxInsetShare: Double = 0.75,
+    val maxInsetLines: Int = 24,
+    val insetSizeWeight: Double = 0.2,
+    val minInsetRegion: Double = 0.3,
+    val minQuadCover: Double = 0.97,
+    val minQuadFill: Double = 0.75,
+    val minQuadSolid: Double = 0.96,
+    val blankFraction: Double = 0.94,
     val orderSlack: Double = 0.12,
 )

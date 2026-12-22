@@ -1,6 +1,8 @@
 package io.github.kpourush.panelreader.detect
 
 import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
 
 /** Port of web/src/detect/order.ts; keep them in step. */
 
@@ -43,6 +45,15 @@ private fun cut(items: List<Item>, rtl: Boolean, slack: Double, out: MutableList
         }
         return
     }
+    // An inset overlaps the panel it sits on: read the panel underneath first.
+    val base = items.firstOrNull { a ->
+        items.any { b -> b !== a && area(b) < area(a) && overlap(a, b) >= 0.8 * area(b) } && items.all { b -> area(b) <= area(a) }
+    }
+    if (base != null) {
+        out.add(base.i)
+        cut(items.filter { it !== base }, rtl, slack, out)
+        return
+    }
     // No clean cut: top-to-bottom by centre, then by x.
     val sorted = items.sortedWith { p, q ->
         val dy = (p.y0 + p.y1) / 2 - (q.y0 + q.y1) / 2
@@ -52,6 +63,11 @@ private fun cut(items: List<Item>, rtl: Boolean, slack: Double, out: MutableList
     }
     for (s in sorted) out.add(s.i)
 }
+
+private fun area(b: Item): Double = (b.x1 - b.x0) * (b.y1 - b.y0)
+
+private fun overlap(a: Item, b: Item): Double =
+    max(0.0, min(a.x1, b.x1) - max(a.x0, b.x0)) * max(0.0, min(a.y1, b.y1) - max(a.y0, b.y0))
 
 private fun shrunk(it: Item, vertical: Boolean, slack: Double): DoubleArray {
     val a = if (vertical) it.x0 else it.y0

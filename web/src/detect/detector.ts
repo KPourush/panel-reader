@@ -10,11 +10,14 @@
  *  5. flood-fill the gutter from the page edges; everything else is a candidate
  *  6. connected components; cut "necks" (bubbles bridging a gutter)
  *  7. small blobs merge into a touching panel or are dropped
- *  8. splash page check; quad from the convex hull of each panel
+ *  8. panels that touch or overlap: split along their border lines (lines.ts); this also handles
+ *     pages without any gutter
+ *  9. quad from the convex hull of each panel
  */
-import { convexHull, normaliseQuad, rectQuad, reduceToQuad } from './geometry.ts';
+import { convexHull, normaliseQuad, quadBounds, rectQuad, reduceToQuad } from './geometry.ts';
+import { edgeMap, splitByLines, type Region } from './lines.ts';
 import { orderPanels } from './order.ts';
-import { DEFAULT_PARAMS, type Detection, type Params, type Pt, type Quad, type RgbaImage } from './types.ts';
+import { DEFAULT_PARAMS, type Detection, type PageKind, type Params, type Pt, type Quad, type RgbaImage } from './types.ts';
 
 export interface Grey { w: number; h: number; g: Uint8Array }
 
@@ -74,8 +77,11 @@ export function estimateGutter(grey: Grey, p: Params): { level: number; agreemen
   }
   if (total === 0) return { level: 0, agreement: 0, mode: 'none' };
   const level = medianOf(hist, 0, 255);
+  // A mid-tone level is only a gutter if the border is really flat; otherwise it is just art.
+  const paper = level >= p.paperLevel || level <= 255 - p.paperLevel;
+  const near = paper ? tol : p.colorGutterTolerance;
   let agree = 0;
-  for (let v = Math.max(0, level - tol); v <= Math.min(255, level + tol); v++) agree += hist[v];
+  for (let v = Math.max(0, level - near); v <= Math.min(255, level + near); v++) agree += hist[v];
   if (agree / total >= p.minBorderAgreement) return { level, agreement: agree / total, mode: 'full' };
   let white = 0, black = 0;
   for (let v = p.paperLevel; v < 256; v++) white += hist[v];
@@ -292,7 +298,7 @@ function boxGap(a: Blob, b: Blob): number {
 }
 
 /** Quad around a blob, from the convex hull of its pixel corners. Normalised by w,h. */
-function blobQuad(labels: Int32Array, w: number, h: number, b: Blob): Quad {
+function blobQuad(labels: Int32Array, w: number, h: number, b: Region, minCover: number): Quad | null {
   const pts: Pt[] = [];
   for (let y = b.y0; y <= b.y1; y++) {
     let xl = -1, xr = -1;
@@ -308,8 +314,17 @@ function blobQuad(labels: Int32Array, w: number, h: number, b: Blob): Quad {
   const hull = convexHull(pts);
   const q = hull.length >= 4 ? reduceToQuad(hull) : null;
   const poly: Pt[] = q && q.length === 4 ? q : [[b.x0, b.y0], [b.x1 + 1, b.y0], [b.x1 + 1, b.y1 + 1], [b.x0, b.y1 + 1]];
-  const norm = poly.map(([x, y]) => [clamp01(x / w), clamp01(y / h)] as Pt);
-  return normaliseQuad(norm);
+  const norm = normaliseQuad(poly.map(([x, y]) => [clamp01(x / w), clamp01(y / h)] as Pt));
+  // An L-shaped or ragged blob can get a quad that cuts through it: null then.
+  let own = 0, inside = 0;
+  for (let y = b.y0; y <= b.y1; y += 2) {
+    for (let x = b.x0; x <= b.x1; x += 2) {
+      if (labels[y * w + x] !== b.id) continue;
+      own++;
+      if (insideQuad(norm, (x + 0.5) / w, (y + 0.5) / h)) inside++;
+    }
+  }
+  return inside >= minCover * own ? norm : null;
 }
 
 function insideQuad(q: Quad, x: number, y: number): boolean {
@@ -365,7 +380,12 @@ export function detectRegions(img: RgbaImage, params: Partial<Params> = {}): Det
   const { w, h, g } = grey;
   const full = rectQuad(0, 0, 1, 1);
   const gut = estimateGutter(grey, p);
-  if (gut.mode === 'none') return { quads: [full], kind: 'no-gutter', gutter: gut.level };
+  /** No usable gutter: the whole page is one region; only border lines can split it. */
+  const wholePage = (kind: PageKind): Detection => {
+    const parts = splitAll(new Int32Array(w * h).fill(1), g, w, h, [{ id: 1, x0: 0, y0: 0, x1: w - 1, y1: h - 1 }], 2, p);
+    return parts.length > 1 ? { quads: parts, kind: 'panels', gutter: gut.level } : { quads: [full], kind, gutter: gut.level };
+  };
+  if (gut.mode === 'none') return wholePage('no-gutter');
 
   const content = new Uint8Array(w * h);
   for (let i = 0; i < w * h; i++) content[i] = Math.abs(g[i] - gut.level) > p.gutterTolerance ? 1 : 0;
@@ -423,23 +443,75 @@ export function detectRegions(img: RgbaImage, params: Partial<Params> = {}): Det
     target.y1 = Math.max(target.y1, s.y1);
   }
 
-  for (const b of big) {
-    if (b.area > p.splashFraction * pageArea) {
-      return { quads: [blobQuad(labels, w, h, b)], kind: 'splash', gutter: gut.level };
-    }
-  }
-  const quads = big.map((b) => blobQuad(labels, w, h, b));
   if (gut.mode === 'partial') {
     // On a mixed page the "gutter" may really be white/black areas of the art. Only trust the
-    // result if it is several solid, panel-like blobs; otherwise show the whole page.
-    if (big.length < 2) return { quads: [full], kind: 'no-gutter', gutter: gut.level };
+    // result if it is several solid, panel-like blobs; otherwise start from the whole page.
+    if (big.length < 2) return wholePage('no-gutter');
+    const quads = big.map((b) => blobQuad(labels, w, h, b, 0)!);
     for (let i = 0; i < big.length; i++) {
       const qa = Math.abs(quadArea(quads[i])) * w * h;
-      if (qa <= 0 || big[i].area / qa < p.minPartialSolidity) return { quads: [full], kind: 'no-gutter', gutter: gut.level };
+      if (qa <= 0 || big[i].area / qa < p.minPartialSolidity) return wholePage('no-gutter');
     }
-    if (maxOverlap(quads) > p.maxPartialOverlap) return { quads: [full], kind: 'no-gutter', gutter: gut.level };
+    if (maxOverlap(quads) > p.maxPartialOverlap) return wholePage('no-gutter');
   }
-  return { quads, kind: 'panels', gutter: gut.level };
+  let quads = splitAll(labels, g, w, h, big, nextId, p);
+  if (quads.length === 1) {
+    const b = quadBounds(quads[0]);
+    quads = [rectQuad(b.x0, b.y0, b.x1, b.y1)];
+  }
+  const splash = quads.length === 1 && big.some((b) => b.area > p.splashFraction * pageArea);
+  return { quads, kind: splash ? 'splash' : 'panels', gutter: gut.level };
+}
+
+/** Split every region along border lines and return one quad per part. */
+function splitAll(labels: Int32Array, g: Uint8Array, w: number, h: number, regions: Region[], firstId: number, p: Params): Quad[] {
+  const edges = edgeMap(g, w, h, p);
+  let id = firstId;
+  const quads: Quad[] = [];
+  const ragged: Quad[] = [];
+  for (const r of regions) {
+    const parts = splitByLines(labels, edges, w, h, { id: r.id, x0: r.x0, y0: r.y0, x1: r.x1, y1: r.y1 }, () => id++, p);
+    for (const q of parts) {
+      const box = rectQuad(q.x0 / w, q.y0 / h, (q.x1 + 1) / w, (q.y1 + 1) / h);
+      if (parts.length > 1) {
+        // Parts were cut along straight lines, so their boxes fit.
+        if (!isBlank(labels, edges, w, q, p)) quads.push(box);
+        continue;
+      }
+      // Untouched blobs keep their own shape, unless it is not panel-like.
+      const quad = blobQuad(labels, w, h, q, p.minQuadCover);
+      if (quad !== null && Math.abs(quadArea(quad)) >= p.minQuadFill * quadArea(box)) {
+        let own = 0;
+        for (let y = q.y0; y <= q.y1; y++) for (let x = q.x0; x <= q.x1; x++) if (labels[y * w + x] === q.id) own++;
+        quads.push(own >= p.minQuadSolid * Math.abs(quadArea(quad)) * w * h ? quad : box);
+      } else ragged.push(box);
+    }
+  }
+  // Pieces of one borderless panel (art and balloons on white paper) overlap: join them.
+  for (let i = 0; i < ragged.length; i++) {
+    for (let j = i + 1; j < ragged.length; j++) {
+      const a = ragged[i], b = ragged[j];
+      const ox = Math.min(a[2][0], b[2][0]) - Math.max(a[0][0], b[0][0]), oy = Math.min(a[2][1], b[2][1]) - Math.max(a[0][1], b[0][1]);
+      if (ox <= 0 || oy <= 0 || ox * oy < 0.4 * Math.min(quadArea(a), quadArea(b))) continue;
+      ragged[i] = rectQuad(Math.min(a[0][0], b[0][0]), Math.min(a[0][1], b[0][1]), Math.max(a[2][0], b[2][0]), Math.max(a[2][1], b[2][1]));
+      ragged.splice(j, 1);
+      j = i;
+    }
+  }
+  const all = quads.concat(ragged);
+  return all.length > 0 ? all : [rectQuad(0, 0, 1, 1)];
+}
+
+function isBlank(labels: Int32Array, edges: Uint8Array, w: number, r: Region, p: Params): boolean {
+  let own = 0, flat = 0;
+  for (let y = r.y0; y <= r.y1; y++) {
+    for (let x = r.x0; x <= r.x1; x++) {
+      if (labels[y * w + x] !== r.id) continue;
+      own++;
+      if ((edges[y * w + x] & 12) === 12) flat++;
+    }
+  }
+  return flat >= p.blankFraction * own;
 }
 
 /** Image pixels in, quads in reading order out. */

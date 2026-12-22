@@ -211,6 +211,41 @@ function mixedBleed(): PageSpec {
   return { name: 'mixed-bleed', rtl: false, canvas: cv, truth: [a, b, bleed].map((p) => bounds(p, w, h)), kind: 'panels' };
 }
 
+/** A panel with a black (or white) frame line, as in most modern comics. */
+function framed(cv: Canvas, box: [number, number, number, number], rnd: () => number, line: RGB = BLACK) {
+  const [x0, y0, x1, y1] = box;
+  cv.rect(x0, y0, x1, y1, line);
+  drawPanel(cv, rectPoly(x0 + 5, y0 + 5, x1 - 5, y1 - 5), 'color', rnd, line === BLACK ? 'light' : 'dark');
+}
+
+/** Panels that overlap each other: no gutter between them, only border lines. */
+function staggered(): PageSpec {
+  const w = 1000, h = 1500;
+  const rnd = mulberry32(21);
+  const cv = new Canvas(w, h, WHITE);
+  const boxes: [number, number, number, number][] = [[30, 30, 430, 540], [400, 60, 970, 545], [60, 535, 530, 1000], [510, 540, 960, 985], [30, 980, 970, 1470]];
+  for (const b of boxes) framed(cv, b, rnd);
+  cv.noise(6, rnd);
+  return { name: 'staggered', rtl: false, canvas: cv, truth: boxes.map(([a, b, c, d]) => [a / w, b / h, c / w, d / h]), kind: 'panels' };
+}
+
+/** Full-bleed art with two framed insets on top. */
+function insets(): PageSpec {
+  const w = 1000, h = 1500;
+  const rnd = mulberry32(22);
+  const cv = new Canvas(w, h, WHITE);
+  // Diagonal bands of colour: art up to the page edge, no single gutter colour, no straight border lines.
+  for (let k = 0; k < 16; k++) {
+    const y = -500 + k * 130;
+    cv.fillPoly([[0, y], [w, y + 420], [w, y + 550], [0, y + 130]], [Math.round(30 + rnd() * 190), Math.round(30 + rnd() * 190), Math.round(30 + rnd() * 190)]);
+  }
+  for (let k = 0; k < 14; k++) cv.fillEllipse(rnd() * w, rnd() * h, 40 + rnd() * 120, 40 + rnd() * 120, [Math.round(rnd() * 200), Math.round(rnd() * 200), Math.round(rnd() * 200)]);
+  const boxes: [number, number, number, number][] = [[560, 90, 930, 520], [70, 960, 500, 1400]];
+  for (const b of boxes) framed(cv, b, rnd, WHITE);
+  cv.noise(6, rnd);
+  return { name: 'insets', rtl: false, canvas: cv, truth: [[0, 0, 1, 1], ...boxes.map(([a, b, c, d]) => [a / w, b / h, c / w, d / h] as [number, number, number, number])], kind: 'panels' };
+}
+
 export function allPages(): PageSpec[] {
   return [
     simple('grid-2x3', 1000, 1500, [2, 2, 2], 'color', 1),
@@ -226,5 +261,7 @@ export function allPages(): PageSpec[] {
     simple('large-2x2', 1600, 2400, [2, 2], 'color', 10),
     simple('landscape-3x2', 1500, 1000, [3, 3], 'color', 12),
     mixedBleed(),
+    staggered(),
+    insets(),
   ];
 }

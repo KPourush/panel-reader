@@ -54,10 +54,18 @@ describe('fixtures', () => {
     });
   }
 
+  const noLines = { cutScore: 2, cutScoreSmall: 2, cutScorePage: 2, insetScore: 2 };
+
+  it('needs border lines to separate overlapping panels', () => {
+    const { img } = load('staggered.json');
+    expect(detectRegions(img).quads.length).toBe(5);
+    expect(detectRegions(img, noLines).quads.length).toBeLessThan(5);
+  });
+
   it('cuts speech bubbles that bridge gutters', () => {
     const { img } = load('bubbles.json');
     expect(detectRegions(img).quads.length).toBe(4);
-    expect(detectRegions(img, { splitRatio: 0 }).quads.length).toBe(2); // without the neck cut, 3 panels fuse
+    expect(detectRegions(img, { splitRatio: 0, ...noLines }).quads.length).toBe(2); // without the neck cut, 3 panels fuse
   });
 
   it('manga mode reverses columns but keeps rows', () => {
