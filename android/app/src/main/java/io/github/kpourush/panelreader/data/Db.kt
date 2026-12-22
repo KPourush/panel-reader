@@ -63,7 +63,11 @@ data class DetectionRow(val comicId: String, val page: Int, val version: Int, va
 
 /** Hand-made panel fixes; they override detection. */
 @Entity(tableName = "overrides", primaryKeys = ["comicId", "page"])
-data class OverrideRow(val comicId: String, val page: Int, val quads: String)
+data class OverrideRow(
+    val comicId: String, val page: Int, val quads: String,
+    /** Detector version this fix was last compared with; 0 = made before 0.5.0. */
+    @ColumnInfo(defaultValue = "0") val version: Int = 0,
+)
 
 @Dao
 interface LibraryDao {
@@ -92,7 +96,7 @@ interface LibraryDao {
     @Query("DELETE FROM overrides WHERE comicId = :comicId") suspend fun clearOverrides(comicId: String)
 }
 
-@Database(entities = [Series::class, Comic::class, DetectionRow::class, OverrideRow::class], version = 2, exportSchema = false)
+@Database(entities = [Series::class, Comic::class, DetectionRow::class, OverrideRow::class], version = 3, exportSchema = false)
 abstract class AppDb : RoomDatabase() {
     abstract fun dao(): LibraryDao
 
@@ -101,14 +105,17 @@ abstract class AppDb : RoomDatabase() {
             override fun migrate(db: SupportSQLiteDatabase) = db.execSQL("ALTER TABLE comics ADD COLUMN missing INTEGER NOT NULL DEFAULT 0")
         }
 
+        private val addFixVersion = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) = db.execSQL("ALTER TABLE overrides ADD COLUMN version INTEGER NOT NULL DEFAULT 0")
+        }
+
         @Volatile private var db: AppDb? = null
         fun get(ctx: Context): AppDb = db ?: synchronized(this) {
-            db ?: Room.databaseBuilder(ctx.applicationContext, AppDb::class.java, "panel-reader.db").addMigrations(addMissing).build().also { db = it }
+            db ?: Room.databaseBuilder(ctx.applicationContext, AppDb::class.java, "panel-reader.db").addMigrations(addMissing, addFixVersion).build().also { db = it }
         }
     }
 }
 
-/** Small settings: the linked folder, default direction, sort order. */
 /** What the rest of the page looks like while a panel is in focus. `dim` is how much black covers it. */
 enum class Surroundings(val label: String, val dim: Float) {
     VISIBLE("visible", 0f), DIM("dimmed", 0.8f), DARK("dark", 1f);
@@ -116,6 +123,7 @@ enum class Surroundings(val label: String, val dim: Float) {
     fun next() = entries[(ordinal + 1) % entries.size]
 }
 
+/** Small settings: the linked folder, default direction, surroundings, sort order. */
 class Settings(ctx: Context) {
     private val sp = ctx.getSharedPreferences("settings", Context.MODE_PRIVATE)
     var treeUri: String?

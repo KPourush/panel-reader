@@ -9,6 +9,7 @@ import io.github.kpourush.panelreader.detect.Quad
 import io.github.kpourush.panelreader.detect.RgbaImage
 import io.github.kpourush.panelreader.detect.detectRegions
 import io.github.kpourush.panelreader.detect.orderPanels
+import io.github.kpourush.panelreader.detect.reconcile
 import io.github.kpourush.panelreader.detect.rectQuad
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -67,25 +68,35 @@ class Panels(private val dao: LibraryDao) {
     private val lock = Mutex()
 
     suspend fun get(comic: Comic, page: Int, rtl: Boolean, read: (Int) -> ByteArray): PagePanels {
-        dao.override(comic.id, page)?.let { return PagePanels(quadsFromJson(it.quads), null, Source.OVERRIDE) }
+        val fix = dao.override(comic.id, page) ?: return detected(comic, page, rtl, read)
+        val hand = quadsFromJson(fix.quads)
+        if (fix.version == DETECTOR_VERSION) return PagePanels(hand, null, Source.OVERRIDE)
+        // The detector is newer than this fix: take its edges for the panels both agree on.
+        val before = dao.detection(comic.id, page)?.let { quadsFromJson(it.quads) } ?: emptyList()
+        val now = detected(comic, page, rtl, read)
+        if (now.source == Source.FAILED) return PagePanels(hand, null, Source.OVERRIDE)
+        val quads = if (now.kind == PageKind.PANELS || now.kind == PageKind.SPLASH) reconcile(hand, now.quads, before) else hand
+        save(comic.id, page, quads)
+        return PagePanels(quads, null, Source.OVERRIDE)
+    }
+
+    private suspend fun detected(comic: Comic, page: Int, rtl: Boolean, read: (Int) -> ByteArray): PagePanels = lock.withLock {
         val cached = dao.detection(comic.id, page)
         if (cached != null && cached.version == DETECTOR_VERSION) {
             return PagePanels(orderPanels(quadsFromJson(cached.quads), rtl), PageKind.of(cached.kind), Source.CACHED)
         }
-        return lock.withLock {
-            try {
-                val det = withContext(Dispatchers.Default) {
-                    val bmp0 = decodePage(read(page), 2000) ?: throw IllegalStateException("page image can't be decoded")
-                    detectRegions(detectorImage(bmp0))
-                }
-                dao.put(DetectionRow(comic.id, page, DETECTOR_VERSION, det.kind.id, quadsToJson(det.quads)))
-                PagePanels(orderPanels(det.quads, rtl), det.kind, Source.DETECTED)
-            } catch (e: Exception) {
-                PagePanels(listOf(rectQuad(0.0, 0.0, 1.0, 1.0)), null, Source.FAILED, e.message ?: e.javaClass.simpleName)
+        try {
+            val det = withContext(Dispatchers.Default) {
+                val bmp0 = decodePage(read(page), 2000) ?: throw IllegalStateException("page image can't be decoded")
+                detectRegions(detectorImage(bmp0))
             }
+            dao.put(DetectionRow(comic.id, page, DETECTOR_VERSION, det.kind.id, quadsToJson(det.quads)))
+            PagePanels(orderPanels(det.quads, rtl), det.kind, Source.DETECTED)
+        } catch (e: Exception) {
+            PagePanels(listOf(rectQuad(0.0, 0.0, 1.0, 1.0)), null, Source.FAILED, e.message ?: e.javaClass.simpleName)
         }
     }
 
-    suspend fun save(comicId: String, page: Int, quads: List<Quad>) = dao.put(OverrideRow(comicId, page, quadsToJson(quads)))
+    suspend fun save(comicId: String, page: Int, quads: List<Quad>) = dao.put(OverrideRow(comicId, page, quadsToJson(quads), DETECTOR_VERSION))
     suspend fun reset(comicId: String, page: Int) = dao.resetOverride(comicId, page)
 }
