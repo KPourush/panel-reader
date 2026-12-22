@@ -382,7 +382,7 @@ export function detectRegions(img: RgbaImage, params: Partial<Params> = {}): Det
   const gut = estimateGutter(grey, p);
   /** No usable gutter: the whole page is one region; only border lines can split it. */
   const wholePage = (kind: PageKind): Detection => {
-    const parts = splitAll(new Int32Array(w * h).fill(1), g, w, h, [{ id: 1, x0: 0, y0: 0, x1: w - 1, y1: h - 1 }], 2, p);
+    const parts = splitAll(new Int32Array(w * h).fill(1), g, w, h, [{ id: 1, x0: 0, y0: 0, x1: w - 1, y1: h - 1 }], 2, gut.level, p);
     return parts.length > 1 ? { quads: parts, kind: 'panels', gutter: gut.level } : { quads: [full], kind, gutter: gut.level };
   };
   if (gut.mode === 'none') return wholePage('no-gutter');
@@ -454,7 +454,7 @@ export function detectRegions(img: RgbaImage, params: Partial<Params> = {}): Det
     }
     if (maxOverlap(quads) > p.maxPartialOverlap) return wholePage('no-gutter');
   }
-  let quads = splitAll(labels, g, w, h, big, nextId, p);
+  let quads = splitAll(labels, g, w, h, big, nextId, gut.level, p);
   if (quads.length === 1) {
     const b = quadBounds(quads[0]);
     quads = [rectQuad(b.x0, b.y0, b.x1, b.y1)];
@@ -464,7 +464,7 @@ export function detectRegions(img: RgbaImage, params: Partial<Params> = {}): Det
 }
 
 /** Split every region along border lines and return one quad per part. */
-function splitAll(labels: Int32Array, g: Uint8Array, w: number, h: number, regions: Region[], firstId: number, p: Params): Quad[] {
+function splitAll(labels: Int32Array, g: Uint8Array, w: number, h: number, regions: Region[], firstId: number, gutter: number, p: Params): Quad[] {
   const edges = edgeMap(g, w, h, p);
   let id = firstId;
   const quads: Quad[] = [];
@@ -483,12 +483,13 @@ function splitAll(labels: Int32Array, g: Uint8Array, w: number, h: number, regio
       if (quad !== null && Math.abs(quadArea(quad)) >= p.minQuadFill * quadArea(box)) {
         let own = 0;
         for (let y = q.y0; y <= q.y1; y++) for (let x = q.x0; x <= q.x1; x++) if (labels[y * w + x] === q.id) own++;
-        quads.push(own >= p.minQuadSolid * Math.abs(quadArea(quad)) * w * h ? quad : box);
+        if (own >= p.minQuadSolid * Math.abs(quadArea(quad)) * w * h) quads.push(Math.abs(quadArea(quad)) >= p.straightFill * quadArea(box) ? box : quad);
+        else ragged.push(box);
       } else ragged.push(box);
     }
   }
   // Pieces of one borderless panel (art and balloons on white paper) overlap: join them.
-  for (let i = 0; i < ragged.length; i++) {
+  for (let i = 0; i < ragged.length && gutter >= p.paperLevel; i++) {
     for (let j = i + 1; j < ragged.length; j++) {
       const a = ragged[i], b = ragged[j];
       const ox = Math.min(a[2][0], b[2][0]) - Math.max(a[0][0], b[0][0]), oy = Math.min(a[2][1], b[2][1]) - Math.max(a[0][1], b[0][1]);

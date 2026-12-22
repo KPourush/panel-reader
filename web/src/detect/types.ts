@@ -95,6 +95,8 @@ export interface Params {
   minQuadFill: number;
   /** A blob keeps a slanted shape only if it fills this share of it; otherwise it gets a straight box. */
   minQuadSolid: number;
+  /** A shape that fills this share of its box is not really slanted: use the box. */
+  straightFill: number;
   /** A part that is this much plain black or white paper is not a panel. */
   blankFraction: number;
   /** Reading order: shrink boxes by this fraction of their size before looking for gaps. */
@@ -140,6 +142,7 @@ export const DEFAULT_PARAMS: Params = {
   minQuadCover: 0.97,
   minQuadFill: 0.75,
   minQuadSolid: 0.96,
+  straightFill: 0.96,
   blankFraction: 0.94,
   orderSlack: 0.12,
 };

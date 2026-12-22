@@ -77,6 +77,7 @@ fun LibraryScreen(app: App, onSeries: (String) -> Unit, onRead: (String) -> Unit
     var tree by remember { mutableStateOf(app.settings.treeUri) }
     var sortTitle by remember { mutableStateOf(app.settings.sortByTitle) }
     var defaultRtl by remember { mutableStateOf(app.settings.defaultRtl) }
+    var around by remember { mutableStateOf(app.settings.surroundings) }
     var showHidden by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
 
@@ -135,6 +136,7 @@ fun LibraryScreen(app: App, onSeries: (String) -> Unit, onRead: (String) -> Unit
                             text = { Text("Default reading: " + if (defaultRtl) "right to left (manga)" else "left to right") },
                             onClick = { defaultRtl = !defaultRtl; app.settings.defaultRtl = defaultRtl; menu = false },
                         )
+                        DropdownMenuItem(text = { Text("Around the panel: ${around.label}") }, onClick = { around = around.next(); app.settings.surroundings = around })
                         DropdownMenuItem(text = { Text(if (showHidden) "Hide removed volumes" else "Show removed volumes") }, onClick = { showHidden = !showHidden; menu = false })
                     }
                 },

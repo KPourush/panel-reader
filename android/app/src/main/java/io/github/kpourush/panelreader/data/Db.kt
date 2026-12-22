@@ -109,6 +109,13 @@ abstract class AppDb : RoomDatabase() {
 }
 
 /** Small settings: the linked folder, default direction, sort order. */
+/** What the rest of the page looks like while a panel is in focus. `dim` is how much black covers it. */
+enum class Surroundings(val label: String, val dim: Float) {
+    VISIBLE("visible", 0f), DIM("dimmed", 0.8f), DARK("dark", 1f);
+
+    fun next() = entries[(ordinal + 1) % entries.size]
+}
+
 class Settings(ctx: Context) {
     private val sp = ctx.getSharedPreferences("settings", Context.MODE_PRIVATE)
     var treeUri: String?
@@ -117,6 +124,9 @@ class Settings(ctx: Context) {
     var defaultRtl: Boolean
         get() = sp.getBoolean("rtl", false)
         set(v) = sp.edit().putBoolean("rtl", v).apply()
+    var surroundings: Surroundings
+        get() = Surroundings.entries.firstOrNull { it.name == sp.getString("surroundings", null) } ?: Surroundings.DARK
+        set(v) = sp.edit().putString("surroundings", v.name).apply()
     var sortByTitle: Boolean
         get() = sp.getBoolean("sortTitle", false)
         set(v) = sp.edit().putBoolean("sortTitle", v).apply()

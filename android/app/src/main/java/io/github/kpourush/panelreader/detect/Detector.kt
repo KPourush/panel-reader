@@ -374,7 +374,7 @@ fun detectRegions(img: RgbaImage, p: Params = Params()): Detection {
     val gut = estimateGutter(grey, p)
     // No usable gutter: the whole page is one region; only border lines can split it.
     fun wholePage(): Detection {
-        val parts = splitAll(IntArray(w * h) { 1 }, grey, listOf(Region(1, 0, 0, w - 1, h - 1)), 2, p)
+        val parts = splitAll(IntArray(w * h) { 1 }, grey, listOf(Region(1, 0, 0, w - 1, h - 1)), 2, gut.level, p)
         return if (parts.size > 1) Detection(parts, PageKind.PANELS, gut.level) else Detection(listOf(full), PageKind.NO_GUTTER, gut.level)
     }
     if (gut.mode == GutterMode.NONE) return wholePage()
@@ -446,7 +446,7 @@ fun detectRegions(img: RgbaImage, p: Params = Params()): Detection {
         }
         if (maxOverlap(quads) > p.maxPartialOverlap) return wholePage()
     }
-    var quads = splitAll(labels, grey, big.map { it.region() }, nextId, p)
+    var quads = splitAll(labels, grey, big.map { it.region() }, nextId, gut.level, p)
     if (quads.size == 1) {
         val b = quadBounds(quads[0])
         quads = listOf(rectQuad(b.x0, b.y0, b.x1, b.y1))
@@ -458,7 +458,7 @@ fun detectRegions(img: RgbaImage, p: Params = Params()): Detection {
 private fun Blob.region() = Region(id, x0, y0, x1, y1)
 
 /** Split every region along border lines and return one quad per part. */
-private fun splitAll(labels: IntArray, grey: Grey, regions: List<Region>, firstId: Int, p: Params): List<Quad> {
+private fun splitAll(labels: IntArray, grey: Grey, regions: List<Region>, firstId: Int, gutter: Int, p: Params): List<Quad> {
     val w = grey.w; val h = grey.h
     val edges = edgeMap(grey, p)
     var id = firstId
@@ -478,13 +478,14 @@ private fun splitAll(labels: IntArray, grey: Grey, regions: List<Region>, firstI
             if (quad != null && abs(quadArea(quad)) >= p.minQuadFill * quadArea(box)) {
                 var own = 0
                 for (y in q.y0..q.y1) for (x in q.x0..q.x1) if (labels[y * w + x] == q.id) own++
-                quads.add(if (own >= p.minQuadSolid * abs(quadArea(quad)) * w * h) quad else box)
+                if (own >= p.minQuadSolid * abs(quadArea(quad)) * w * h) quads.add(if (abs(quadArea(quad)) >= p.straightFill * quadArea(box)) box else quad)
+                else ragged.add(box)
             } else ragged.add(box)
         }
     }
     // Pieces of one borderless panel (art and balloons on white paper) overlap: join them.
     var i = 0
-    while (i < ragged.size) {
+    while (i < ragged.size && gutter >= p.paperLevel) {
         var j = i + 1
         while (j < ragged.size) {
             val a = ragged[i]; val b = ragged[j]

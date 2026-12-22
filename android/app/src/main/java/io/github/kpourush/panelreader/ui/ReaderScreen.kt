@@ -20,6 +20,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -98,8 +99,6 @@ import kotlin.math.roundToInt
 
 private class PageView(val page: Int, val image: ImageBitmap, val panels: PagePanels)
 
-/** How dark everything outside the current panel is. */
-private const val DIM = 0.96f
 private const val MOVE_MS = 650
 private const val PAGE_FADE_MS = 350
 private val Glide = CubicBezierEasing(0.45f, 0f, 0.15f, 1f)
@@ -168,6 +167,7 @@ fun ReaderScreen(app: App, comicId: String, onBack: () -> Unit, onOpen: (String)
     var editing by remember { mutableStateOf(false) }
     var toast by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
+    var around by remember { mutableStateOf(app.settings.surroundings) }
     var endArmed by remember(comicId) { mutableStateOf(false) }
     var seriesTitle by remember { mutableStateOf("") }
     /** Page that could not be shown; next/previous step over it. */
@@ -326,7 +326,7 @@ fun ReaderScreen(app: App, comicId: String, onBack: () -> Unit, onOpen: (String)
         val lit = q?.takeIf { it.size == 4 && qs.size > 1 }?.map { Offset(it.x.toFloat(), it.y.toFloat()) }
         fit(
             if (q == null) QBox(0.0, 0.0, 1.0, 1.0) else quadBounds(q), v0.image.width, v0.image.height,
-            viewport.width.toFloat(), viewport.height.toFloat(), margin, lit ?: WHOLE, if (lit == null) 0f else DIM,
+            viewport.width.toFloat(), viewport.height.toFloat(), margin, lit ?: WHOLE, if (lit == null) 0f else around.dim,
         )
     }
     LaunchedEffect(target, v0, settle) {
@@ -379,7 +379,7 @@ fun ReaderScreen(app: App, comicId: String, onBack: () -> Unit, onOpen: (String)
         val v = view
         if (v != null && editing) {
             Editor(
-                image = v.image, initial = v.panels.quads,
+                image = v.image, initial = v.panels.quads, rtl = rtl(), edited = v.panels.source == Source.OVERRIDE,
                 onCancel = { editing = false },
                 onSave = { qs -> scope.launch { app.panels.save(comicId, v.page, qs); editing = false; load(v.page, 0) } },
                 onReset = { scope.launch { app.panels.reset(comicId, v.page); editing = false; load(v.page, 0); flash("Page reset to detected panels") } },
@@ -469,7 +469,7 @@ fun ReaderScreen(app: App, comicId: String, onBack: () -> Unit, onOpen: (String)
                     onValueChange = { slide = it },
                     onValueChangeFinished = { endArmed = false; load(slide.roundToInt(), 0) },
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = {
                         val nr = !rtl()
                         comic = c.copy(rtl = nr)
@@ -477,6 +477,7 @@ fun ReaderScreen(app: App, comicId: String, onBack: () -> Unit, onOpen: (String)
                     }) { Text(if (rtl()) "Right to left" else "Left to right", fontSize = 13.sp) }
                     OutlinedButton(onClick = { fullPage = !fullPage }) { Text(if (fullPage) "Panels" else "Full page", fontSize = 13.sp) }
                     OutlinedButton(onClick = { chrome = false; editing = true }) { Text("Edit", fontSize = 13.sp) }
+                    OutlinedButton(onClick = { around = around.next(); app.settings.surroundings = around }) { Text("Rest of page: ${around.label}", fontSize = 13.sp) }
                 }
             }
         }

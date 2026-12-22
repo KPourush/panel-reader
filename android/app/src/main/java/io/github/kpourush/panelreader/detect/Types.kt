@@ -68,6 +68,7 @@ data class Params(
     val minQuadCover: Double = 0.97,
     val minQuadFill: Double = 0.75,
     val minQuadSolid: Double = 0.96,
+    val straightFill: Double = 0.96,
     val blankFraction: Double = 0.94,
     val orderSlack: Double = 0.12,
 )

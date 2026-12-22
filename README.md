@@ -43,7 +43,7 @@ On a phone, a full comic page is too small to read. Zooming and panning by hand 
 
 ### 🔍 Panel by panel
 - Tap right for the next panel, left for the previous one
-- Smooth zoom; the rest of the page is dimmed
+- Smooth zoom; keep the rest of the page visible, dim it, or black it out (Android)
 - Last panel → first panel of the next page
 - Double-tap for the full page
 - Western or manga order, per comic
@@ -64,7 +64,9 @@ On a phone, a full comic page is too small to read. Zooming and panning by hand 
 
 ### ✏️ Fix any page
 - Long-press a page to see its panels
-- Drag corners, add, delete, merge, reorder
+- Drag edges or corners: they snap to the drawn borders (Android)
+- Tap **+** to accept a suggested panel, or drag to draw one (Android)
+- Delete, merge, reorder, undo
 - Fixes are saved per page; **Reset page** undoes them
 
 </td>
@@ -93,7 +95,7 @@ The app keeps access to that folder for good: no reconnecting, and new volumes s
 
 Updates install over the old version and keep your progress and panel fixes. Only the early debug builds (`panel-reader-debug-apk`) have to be uninstalled first, which clears their progress.
 
-**Controls:** tap right / left (or swipe) for the next / previous panel, pinch to zoom, double-tap for the full page, long-press to fix panels, tap the middle for the page slider and settings. The volume keys also turn panels.
+**Controls:** tap right / left (or swipe) for the next / previous panel, pinch to zoom, double-tap for the full page, long-press to fix panels, tap the middle for the page slider and settings (including **Rest of page**: dark, visible or dimmed). The volume keys also turn panels.
 
 ### Web app
 
@@ -132,7 +134,8 @@ flowchart LR
     C --> D[Close small gaps<br>in panel borders]
     D --> E[Flood-fill the gutter<br>from the edges]
     E --> F[What's left = panels<br>cut bubbles that bridge gutters<br>drop small blobs]
-    F --> G[4-corner outline<br>per panel]
+    F --> L[Split touching or overlapping<br>panels along border lines]
+    L --> G[Box, or 4-corner outline<br>if slanted, per panel]
     G --> H[Reading order<br>rows, then columns]
 ```
 
@@ -145,11 +148,12 @@ Splash pages count as one panel. Pages where some panels bleed off the edge use 
 
 | Page | What you get |
 |---|---|
-| Panels touching each other with no gutter | Merged into one panel |
+| Panels that touch or overlap | Split where a straight border line is visible; merged where figures or balloons cover most of it |
+| Tilted panels that overlap | Merged into one panel |
+| Long straight lines in the art (doors, windows, horizons) | Sometimes one panel too many |
 | Borderless art, or art crossing a gutter | Merged into one panel |
-| Gradient or textured gutters | Whole page as one panel |
 | A speech bubble bridging a *slanted* gutter, or one wider than ~40% of the panel | Merged into one panel |
-| Art that bleeds off every edge | Whole page as one panel |
+| Art that bleeds off every edge, with no border lines inside | Whole page as one panel |
 
 Long-press the page to fix it. The fix is saved for that page.
 
