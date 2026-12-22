@@ -11,6 +11,7 @@ Android app or web app. No account, no uploads, nothing leaves your phone.
 
 [![Android build](https://img.shields.io/github/actions/workflow/status/KPourush/panel-reader/android.yml?label=android%20build&style=flat-square&logo=android&logoColor=white)](https://github.com/KPourush/panel-reader/actions/workflows/android.yml)
 [![Web app](https://img.shields.io/github/actions/workflow/status/KPourush/panel-reader/pages.yml?label=web%20app&style=flat-square)](https://github.com/KPourush/panel-reader/actions/workflows/pages.yml)
+[![Release](https://img.shields.io/github/v/release/KPourush/panel-reader?style=flat-square&color=ffb020)](https://github.com/KPourush/panel-reader/releases/latest)
 ![Android 8.0+](https://img.shields.io/badge/android-8.0%2B-3ddc84?style=flat-square)
 ![Formats](https://img.shields.io/badge/formats-CBZ%20%C2%B7%20CBR-ffb020?style=flat-square)
 ![Offline](https://img.shields.io/badge/no%20account-offline-5a0fc8?style=flat-square)
@@ -81,10 +82,14 @@ On a phone, a full comic page is too small to read. Zooming and panning by hand 
 
 ### Android app (recommended)
 
-1. Download the APK from the latest [Android build](https://github.com/KPourush/panel-reader/actions/workflows/android.yml) (**Artifacts** → `panel-reader-debug-apk`) and install it.
+1. Install it one of two ways:
+   - **With updates:** in [Obtainium](https://github.com/ImranR98/Obtainium), tap **Add app** and paste `https://github.com/KPourush/panel-reader`.
+   - **By hand:** download the APK from the [latest release](https://github.com/KPourush/panel-reader/releases/latest) and open it.
 2. Tap **Link comics folder** and pick your comics folder.
 
 The app keeps access to that folder for good: no reconnecting, and new volumes show up whenever you open the library. Nothing is copied; the only thing it stores is a small cover thumbnail per volume.
+
+Updates install over the old version and keep your progress and panel fixes. Only the early debug builds (`panel-reader-debug-apk`) have to be uninstalled first, which clears their progress.
 
 **Controls:** tap right / left for the next / previous panel, double-tap for the full page, long-press to fix panels, tap the middle for the page slider and settings. The volume keys also turn panels.
 
@@ -174,7 +179,8 @@ cd android
 ```
 
 Needs JDK 17 and the Android SDK (`local.properties` → `sdk.dir`).
-- Every push to `main` runs all tests and deploys `web/dist` to GitHub Pages ([`pages.yml`](.github/workflows/pages.yml)); Android changes run the Kotlin tests and build the APK ([`android.yml`](.github/workflows/android.yml)).
+- Every push to `main` runs all tests and deploys `web/dist` to GitHub Pages ([`pages.yml`](.github/workflows/pages.yml)); Android changes run the Kotlin tests and build the signed APK ([`android.yml`](.github/workflows/android.yml)).
+- To release a new Android version, raise `versionCode` and `versionName` in `android/app/build.gradle.kts` and push. The workflow publishes the GitHub Release. The signing key is kept outside the repo and in the repository secrets.
 
 </details>
 

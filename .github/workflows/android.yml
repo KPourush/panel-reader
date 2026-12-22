@@ -1,10 +1,19 @@
 name: Android
 
+# Every push is tested and built with the release key. When versionName in
+# android/app/build.gradle.kts has no GitHub Release yet, one is published.
 on:
   push:
     branches: [main]
     paths: ['android/**', 'fixtures/**', '.github/workflows/android.yml']
   workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android
+  cancel-in-progress: false
 
 jobs:
   build:
@@ -20,9 +29,43 @@ jobs:
           java-version: 17
       - name: Unit tests (detector port against fixtures/, ZIP reader)
         run: ./gradlew --no-daemon testDebugUnitTest
-      - name: Build debug APK
-        run: ./gradlew --no-daemon assembleDebug
+      - name: Build signed APK
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEYSTORE_FILE: ${{ runner.temp }}/release.jks
+        run: |
+          test -n "$KEYSTORE_B64" || { echo "::error::KEYSTORE_B64 secret is missing"; exit 1; }
+          trap 'rm -f "$KEYSTORE_FILE"' EXIT
+          printf %s "$KEYSTORE_B64" | base64 -d > "$KEYSTORE_FILE"
+          ./gradlew --no-daemon assembleRelease
+      - name: Check the signature
+        id: apk
+        env:
+          CERT_SHA256: a89843fede69a5b570978d7cac5fdfb43418d4be9bb481c1fc79299c889d468e
+        run: |
+          tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          apk=app/build/outputs/apk/release/app-release.apk
+          "$tools/apksigner" verify --print-certs "$apk" | tee certs.txt
+          grep -q "$CERT_SHA256" certs.txt
+          version=$("$tools/aapt2" dump badging "$apk" | sed -n "s/^package:.* versionName='\([^']*\)'.*/\1/p")
+          test -n "$version"
+          cp "$apk" "$RUNNER_TEMP/panel-reader-$version.apk"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "file=$RUNNER_TEMP/panel-reader-$version.apk" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         with:
-          name: panel-reader-debug-apk
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          name: panel-reader-apk
+          path: ${{ steps.apk.outputs.file }}
+      - name: Publish release if this version is new
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.apk.outputs.version }}
+          APK: ${{ steps.apk.outputs.file }}
+        run: |
+          if gh release view "v$VERSION" >/dev/null 2>&1; then
+            echo "v$VERSION is already released; raise versionCode and versionName to publish a new one."
+          else
+            gh release create "v$VERSION" "$APK" --target "$GITHUB_SHA" --title "Panel Reader $VERSION" --generate-notes
+          fi
