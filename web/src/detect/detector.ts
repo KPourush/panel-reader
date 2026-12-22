@@ -16,6 +16,7 @@
  */
 import { convexHull, normaliseQuad, quadBounds, rectQuad, reduceToQuad } from './geometry.ts';
 import { edgeMap, splitByLines, type Region } from './lines.ts';
+import { gradient } from './tilt.ts';
 import { orderPanels } from './order.ts';
 import { DEFAULT_PARAMS, type Detection, type PageKind, type Params, type Pt, type Quad, type RgbaImage } from './types.ts';
 
@@ -455,27 +456,31 @@ export function detectRegions(img: RgbaImage, params: Partial<Params> = {}): Det
     if (maxOverlap(quads) > p.maxPartialOverlap) return wholePage('no-gutter');
   }
   let quads = splitAll(labels, g, w, h, big, nextId, gut.level, p);
-  if (quads.length === 1) {
-    const b = quadBounds(quads[0]);
-    quads = [rectQuad(b.x0, b.y0, b.x1, b.y1)];
-  }
   const splash = quads.length === 1 && big.some((b) => b.area > p.splashFraction * pageArea);
+  if (quads.length === 1) {
+    // A mid-tone "gutter" with one panel in it is more likely flat art reaching the page edge.
+    if (!splash && gut.level < p.paperLevel && gut.level > 255 - p.paperLevel) return wholePage('no-gutter');
+    const b = quadBounds(quads[0]);
+    // One small panel on a page usually has a title or caption beside it: show the whole page.
+    quads = [(b.x1 - b.x0) * (b.y1 - b.y0) < p.minSinglePanel ? full : rectQuad(b.x0, b.y0, b.x1, b.y1)];
+  }
   return { quads, kind: splash ? 'splash' : 'panels', gutter: gut.level };
 }
 
 /** Split every region along border lines and return one quad per part. */
 function splitAll(labels: Int32Array, g: Uint8Array, w: number, h: number, regions: Region[], firstId: number, gutter: number, p: Params): Quad[] {
   const edges = edgeMap(g, w, h, p);
+  const gr = gradient(g, w, h);
   let id = firstId;
   const quads: Quad[] = [];
   const ragged: Quad[] = [];
   for (const r of regions) {
-    const parts = splitByLines(labels, edges, w, h, { id: r.id, x0: r.x0, y0: r.y0, x1: r.x1, y1: r.y1 }, () => id++, p);
+    const parts = splitByLines(labels, edges, gr, w, h, { id: r.id, x0: r.x0, y0: r.y0, x1: r.x1, y1: r.y1 }, () => id++, p);
     for (const q of parts) {
       const box = rectQuad(q.x0 / w, q.y0 / h, (q.x1 + 1) / w, (q.y1 + 1) / h);
       if (parts.length > 1) {
-        // Parts were cut along straight lines, so their boxes fit.
-        if (!isBlank(labels, edges, w, q, p)) quads.push(box);
+        // Parts were cut along lines, so their boxes fit (tilted ones: their corners).
+        if (!isBlank(labels, edges, w, q, p)) quads.push((q.tilted && blobQuad(labels, w, h, q, p.minQuadCover)) || box);
         continue;
       }
       // Untouched blobs keep their own shape, unless it is not panel-like.

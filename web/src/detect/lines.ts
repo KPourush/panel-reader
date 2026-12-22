@@ -5,13 +5,15 @@
  *  1. mark pixels on long, straight, axis-aligned edges
  *  2. cut a region along the best line that runs (almost) all the way across it; repeat
  *  3. when no such line is left, lift out an inset: a rectangle with border lines on all sides
+ *  4. then try tilted lines (tilt.ts)
  *
  * Ported line for line to Kotlin (android/.../detect/Lines.kt); keep them in step.
  */
+import { type Gradient, beyond, bestTilt } from './tilt.ts';
 import type { Params } from './types.ts';
 
 /** A region of the label map: all pixels with this id, inside the box (inclusive bounds). */
-export interface Region { id: number; x0: number; y0: number; x1: number; y1: number }
+export interface Region { id: number; x0: number; y0: number; x1: number; y1: number; tilted?: boolean }
 
 /**
  * Edge support per pixel. bit 1: on a vertical line, bit 2: on a horizontal line,
@@ -123,7 +125,7 @@ function segments(labels: Int32Array, edges: Uint8Array, w: number, r: Region, v
 }
 
 /** Best-supported rectangle inside the region with border lines (or the region's own edge) on all four sides; size breaks near-ties. */
-function bestInset(labels: Int32Array, edges: Uint8Array, w: number, r: Region, pageArea: number, minSide: number, p: Params): Region | null {
+function bestInset(labels: Int32Array, edges: Uint8Array, w: number, r: Region, pageArea: number, minSide: number, need: number, p: Params): Region | null {
   const bw = r.x1 - r.x0 + 1, bh = r.y1 - r.y0 + 1;
   const vs = segments(labels, edges, w, r, true, minSide, p), hs = segments(labels, edges, w, r, false, minSide, p);
   if (vs.length === 0 || hs.length === 0) return null;
@@ -154,9 +156,9 @@ function bestInset(labels: Int32Array, edges: Uint8Array, w: number, r: Region, 
           if (ys[l] >= r.y1 - 3) outer++;
           if (outer > 2) continue;
           const left = side(true, xs[i], ys[k], ys[l]), right = side(true, xs[j], ys[k], ys[l]);
-          if (left < p.insetScore || right < p.insetScore) continue;
+          if (left < need || right < need) continue;
           const top = side(false, ys[k], xs[i], xs[j]), bottom = side(false, ys[l], xs[i], xs[j]);
-          if (top < p.insetScore || bottom < p.insetScore) continue;
+          if (top < need || bottom < need) continue;
           const rank = left + right + top + bottom + p.insetSizeWeight * area / pageArea;
           if (rank <= bestRank + 1e-9) continue;
           let own = 0;
@@ -188,9 +190,10 @@ function tighten(labels: Int32Array, w: number, r: Region): boolean {
 }
 
 /** Split one region. Pixels get new ids in `labels`; returns the parts. */
-export function splitByLines(labels: Int32Array, edges: Uint8Array, w: number, h: number, start: Region, nextId: () => number, p: Params): Region[] {
+export function splitByLines(labels: Int32Array, edges: Uint8Array, gr: Gradient, w: number, h: number, start: Region, nextId: () => number, p: Params): Region[] {
   const long = Math.max(w, h);
   const minSide = Math.round(p.minCutSide * long), minInset = Math.round(p.minInsetSide * long);
+  const minRun = Math.max(8, Math.round(p.lineRunFraction * long));
   const done: Region[] = [];
   const work: Region[] = [start];
   let steps = 0;
@@ -214,11 +217,18 @@ export function splitByLines(labels: Int32Array, edges: Uint8Array, w: number, h
       work.push({ ...r }, { ...r, id });
       continue;
     }
-    const ins = share >= p.minInsetRegion ? bestInset(labels, edges, w, r, w * h, minInset, p) : null;
+    const ins = share >= p.minInsetRegion ? bestInset(labels, edges, w, r, w * h, minInset, page ? p.insetScorePage : p.insetScore, p) : null;
     if (ins) {
       const id = nextId();
       for (let y = ins.y0; y <= ins.y1; y++) for (let x = ins.x0; x <= ins.x1; x++) if (labels[y * w + x] === r.id) labels[y * w + x] = id;
       work.push({ ...r }, { ...ins, id });
+      continue;
+    }
+    const tilt = share >= p.minTiltRegion ? bestTilt(labels, edges, gr, w, h, r, minSide, minRun, page ? p.tiltScorePage : share >= p.largeRegion ? p.tiltScore : p.tiltScoreSmall, page ? p.tiltMinSupportPage : p.tiltMinSupport, Math.max(p.minTiltPart, (page ? 0 : p.minTiltShare) * share) * w * h, p) : null;
+    if (tilt) {
+      const id = nextId();
+      for (let y = r.y0; y <= r.y1; y++) for (let x = r.x0; x <= r.x1; x++) if (labels[y * w + x] === r.id && beyond(tilt, x, y)) labels[y * w + x] = id;
+      work.push({ ...r, tilted: true }, { ...r, id, tilted: true });
       continue;
     }
     done.push(r);

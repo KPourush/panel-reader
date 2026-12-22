@@ -447,11 +447,14 @@ fun detectRegions(img: RgbaImage, p: Params = Params()): Detection {
         if (maxOverlap(quads) > p.maxPartialOverlap) return wholePage()
     }
     var quads = splitAll(labels, grey, big.map { it.region() }, nextId, gut.level, p)
-    if (quads.size == 1) {
-        val b = quadBounds(quads[0])
-        quads = listOf(rectQuad(b.x0, b.y0, b.x1, b.y1))
-    }
     val splash = quads.size == 1 && big.any { it.area > p.splashFraction * pageArea }
+    if (quads.size == 1) {
+        // A mid-tone "gutter" with one panel in it is more likely flat art reaching the page edge.
+        if (!splash && gut.level < p.paperLevel && gut.level > 255 - p.paperLevel) return wholePage()
+        val b = quadBounds(quads[0])
+        // One small panel on a page usually has a title or caption beside it: show the whole page.
+        quads = listOf(if ((b.x1 - b.x0) * (b.y1 - b.y0) < p.minSinglePanel) full else rectQuad(b.x0, b.y0, b.x1, b.y1))
+    }
     return Detection(quads, if (splash) PageKind.SPLASH else PageKind.PANELS, gut.level)
 }
 
@@ -461,16 +464,17 @@ private fun Blob.region() = Region(id, x0, y0, x1, y1)
 private fun splitAll(labels: IntArray, grey: Grey, regions: List<Region>, firstId: Int, gutter: Int, p: Params): List<Quad> {
     val w = grey.w; val h = grey.h
     val edges = edgeMap(grey, p)
+    val gr = gradient(grey)
     var id = firstId
     val quads = ArrayList<Quad>()
     val ragged = ArrayList<Quad>()
     for (r in regions) {
-        val parts = splitByLines(labels, edges, w, h, r, { id++ }, p)
+        val parts = splitByLines(labels, edges, gr, w, h, r, { id++ }, p)
         for (q in parts) {
             val box = rectQuad(q.x0.toDouble() / w, q.y0.toDouble() / h, (q.x1 + 1.0) / w, (q.y1 + 1.0) / h)
             if (parts.size > 1) {
-                // Parts were cut along straight lines, so their boxes fit.
-                if (!isBlank(labels, edges, w, q, p)) quads.add(box)
+                // Parts were cut along lines, so their boxes fit (tilted ones: their corners).
+                if (!isBlank(labels, edges, w, q, p)) quads.add((if (q.tilted) blobQuad(labels, w, h, q, p.minQuadCover) else null) ?: box)
                 continue
             }
             // Untouched blobs keep their own shape, unless it is not panel-like.

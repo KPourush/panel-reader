@@ -54,12 +54,18 @@ describe('fixtures', () => {
     });
   }
 
-  const noLines = { cutScore: 2, cutScoreSmall: 2, cutScorePage: 2, insetScore: 2 };
+  const noLines = { cutScore: 2, cutScoreSmall: 2, cutScorePage: 2, insetScore: 2, insetScorePage: 2, minTiltRegion: 2 };
 
   it('needs border lines to separate overlapping panels', () => {
     const { img } = load('staggered.json');
     expect(detectRegions(img).quads.length).toBe(5);
     expect(detectRegions(img, noLines).quads.length).toBeLessThan(5);
+  });
+
+  it('cuts along tilted borders', () => {
+    const { img } = load('tilted.json');
+    expect(detectRegions(img).quads.length).toBe(4);
+    expect(detectRegions(img, { minTiltRegion: 2 }).quads.length).toBe(1);
   });
 
   it('cuts speech bubbles that bridge gutters', () => {

@@ -246,6 +246,27 @@ function insets(): PageSpec {
   return { name: 'insets', rtl: false, canvas: cv, truth: [[0, 0, 1, 1], ...boxes.map(([a, b, c, d]) => [a / w, b / h, c / w, d / h] as [number, number, number, number])], kind: 'panels' };
 }
 
+/** Full-bleed page cut by slanted white lines: no gutter, no straight borders. */
+function tilted(): PageSpec {
+  const w = 1000, h = 1500;
+  const rnd = mulberry32(23);
+  const cv = new Canvas(w, h, [70, 80, 90]);
+  const polys: P[][] = [
+    [[0, 0], [w, 0], [w, 420], [0, 560]],
+    [[0, 560], [560, 482], [470, 1100], [0, 1040]],
+    [[560, 482], [w, 420], [w, 1168], [470, 1100]],
+    [[0, 1040], [w, 1168], [w, h], [0, h]],
+  ];
+  for (const p of polys) drawPanel(cv, p, 'color', rnd, 'dark');
+  const line = (x0: number, y0: number, x1: number, y1: number, steep: boolean) =>
+    cv.fillPoly(steep ? [[x0 - 5, y0], [x0 + 5, y0], [x1 + 5, y1], [x1 - 5, y1]] : [[x0, y0 - 5], [x1, y1 - 5], [x1, y1 + 5], [x0, y0 + 5]], WHITE);
+  line(0, 560, w, 420, false);
+  line(0, 1040, w, 1168, false);
+  line(560, 482, 470, 1100, true);
+  cv.noise(6, rnd);
+  return { name: 'tilted', rtl: false, canvas: cv, truth: polys.map((p) => bounds(p, w, h)), kind: 'panels' };
+}
+
 export function allPages(): PageSpec[] {
   return [
     simple('grid-2x3', 1000, 1500, [2, 2, 2], 'color', 1),
@@ -263,5 +284,6 @@ export function allPages(): PageSpec[] {
     mixedBleed(),
     staggered(),
     insets(),
+    tilted(),
   ];
 }

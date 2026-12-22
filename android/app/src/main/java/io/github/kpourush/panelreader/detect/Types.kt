@@ -26,7 +26,7 @@ class Detection(
 )
 
 /** Bump when detection output changes, to invalidate cached results. Same as the web app. */
-const val DETECTOR_VERSION = 3
+const val DETECTOR_VERSION = 4
 
 /** See web/src/detect/types.ts for what each parameter does. */
 data class Params(
@@ -70,5 +70,21 @@ data class Params(
     val minQuadSolid: Double = 0.96,
     val straightFill: Double = 0.96,
     val blankFraction: Double = 0.94,
+    val insetScorePage: Double = 0.75,
+    val tiltContrast: Int = 16,
+    val tiltScorePage: Double = 0.5,
+    val tiltScore: Double = 0.65,
+    val tiltScoreSmall: Double = 0.85,
+    val tiltMinSupportPage: Double = 0.4,
+    val tiltMinSupport: Double = 0.5,
+    val minTiltRegion: Double = 0.2,
+    val minTiltPart: Double = 0.05,
+    val minTiltShare: Double = 0.2,
+    val tiltTries: Int = 24,
+    val tiltWhite: Double = 0.8,
+    val tiltBlack: Double = 0.86,
+    val tiltCornerWhite: Double = 0.8,
+    val tiltCornerBlack: Double = 0.95,
+    val minSinglePanel: Double = 0.7,
     val orderSlack: Double = 0.12,
 )

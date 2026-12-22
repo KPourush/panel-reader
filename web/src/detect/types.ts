@@ -21,7 +21,7 @@ export interface Detection {
 }
 
 /** Bump when detection output changes, to invalidate cached results. */
-export const DETECTOR_VERSION = 3;
+export const DETECTOR_VERSION = 4;
 
 export interface Params {
   /** Long side of the working image, in px. */
@@ -81,6 +81,8 @@ export interface Params {
   maxLineSplits: number;
   /** Insets: share of each side that must be border, smallest side, smallest page share, largest region share, lines tried. */
   insetScore: number;
+  /** ...the same on a page that could not be split otherwise. */
+  insetScorePage: number;
   minInsetSide: number;
   minInsetFraction: number;
   maxInsetShare: number;
@@ -91,6 +93,31 @@ export interface Params {
   minInsetRegion: number;
   /** A quad must contain at least this share of its panel, otherwise the panel's box is used. */
   minQuadCover: number;
+  /** Tilted lines: smallest grey step that counts as an edge. */
+  tiltContrast: number;
+  /** ...share of the line that must lie on edges, for a whole page, large and smaller regions. */
+  tiltScorePage: number;
+  tiltScore: number;
+  tiltScoreSmall: number;
+  /** ...the same without discounting plain black or white stretches. */
+  tiltMinSupportPage: number;
+  tiltMinSupport: number;
+  /** ...only look in regions at least this share of the page. */
+  minTiltRegion: number;
+  /** ...both parts must be at least this share of the page. */
+  minTiltPart: number;
+  /** ...and at least this share of the region they are cut from (unless that is the whole page). */
+  minTiltShare: number;
+  /** ...how many of the most-voted lines are checked closely. */
+  tiltTries: number;
+  /** ...share of the line that must be white, or black. */
+  tiltWhite: number;
+  tiltBlack: number;
+  /** ...score needed when the line only cuts off a corner. */
+  tiltCornerWhite: number;
+  tiltCornerBlack: number;
+  /** A page's only panel must cover this share of it, otherwise the whole page is shown. */
+  minSinglePanel: number;
   /** ...and fill at least this share of that box. */
   minQuadFill: number;
   /** A blob keeps a slanted shape only if it fills this share of it; otherwise it gets a straight box. */
@@ -133,6 +160,7 @@ export const DEFAULT_PARAMS: Params = {
   cutMinSupportPage: 0.5,
   maxLineSplits: 40,
   insetScore: 0.85,
+  insetScorePage: 0.75,
   minInsetSide: 0.12,
   minInsetFraction: 0.03,
   maxInsetShare: 0.75,
@@ -140,6 +168,21 @@ export const DEFAULT_PARAMS: Params = {
   insetSizeWeight: 0.2,
   minInsetRegion: 0.3,
   minQuadCover: 0.97,
+  tiltContrast: 16,
+  tiltScorePage: 0.5,
+  tiltScore: 0.65,
+  tiltScoreSmall: 0.85,
+  tiltMinSupportPage: 0.4,
+  tiltMinSupport: 0.5,
+  minTiltRegion: 0.2,
+  minTiltPart: 0.05,
+  minTiltShare: 0.2,
+  tiltTries: 24,
+  tiltWhite: 0.8,
+  tiltBlack: 0.86,
+  tiltCornerWhite: 0.8,
+  tiltCornerBlack: 0.95,
+  minSinglePanel: 0.7,
   minQuadFill: 0.75,
   minQuadSolid: 0.96,
   straightFill: 0.96,

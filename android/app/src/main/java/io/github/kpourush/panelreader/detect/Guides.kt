@@ -44,7 +44,7 @@ fun findGuides(img: RgbaImage, p: Params = Params()): Guides {
 /** Panels the normal detection was not sure enough about. */
 private fun suggest(img: RgbaImage, p: Params): List<Quad> {
     val normal = detectRegions(img, p).quads
-    val loose = detectRegions(img, p.copy(cutScorePage = 0.5, cutScore = 0.55, cutScoreSmall = 0.7, cutMinSupport = 0.4, cutMinSupportPage = 0.4, insetScore = 0.7, minInsetRegion = 0.1)).quads
+    val loose = detectRegions(img, p.copy(cutScorePage = 0.5, cutScore = 0.55, cutScoreSmall = 0.7, cutMinSupport = 0.4, cutMinSupportPage = 0.4, insetScore = 0.7, insetScorePage = 0.7, minInsetRegion = 0.1, tiltScore = 0.5, tiltScoreSmall = 0.7, tiltMinSupport = 0.4, minTiltRegion = 0.1)).quads
     val out = ArrayList<Quad>()
     for (q in loose + normal) if (out.none { same(it, q) }) out.add(q)
     return out

@@ -10,8 +10,8 @@ import kotlin.math.min
  */
 
 /** A region of the label map: all pixels with this id, inside the box (inclusive bounds). */
-class Region(val id: Int, var x0: Int, var y0: Int, var x1: Int, var y1: Int) {
-    fun copy(id: Int = this.id) = Region(id, x0, y0, x1, y1)
+class Region(val id: Int, var x0: Int, var y0: Int, var x1: Int, var y1: Int, val tilted: Boolean = false) {
+    fun copy(id: Int = this.id, tilted: Boolean = this.tilted) = Region(id, x0, y0, x1, y1, tilted)
 }
 
 /**
@@ -127,7 +127,7 @@ internal fun segments(labels: IntArray?, edges: ByteArray, w: Int, r: Region, ve
 }
 
 /** Best-supported rectangle inside the region with border lines (or the region's own edge) on all four sides; size breaks near-ties. */
-private fun bestInset(labels: IntArray, edges: ByteArray, w: Int, r: Region, pageArea: Int, minSide: Int, p: Params): Region? {
+private fun bestInset(labels: IntArray, edges: ByteArray, w: Int, r: Region, pageArea: Int, minSide: Int, need: Double, p: Params): Region? {
     val bw = r.x1 - r.x0 + 1; val bh = r.y1 - r.y0 + 1
     val vs = segments(labels, edges, w, r, true, minSide, p.maxInsetLines, p); val hs = segments(labels, edges, w, r, false, minSide, p.maxInsetLines, p)
     if (vs.isEmpty() || hs.isEmpty()) return null
@@ -146,9 +146,9 @@ private fun bestInset(labels: IntArray, edges: ByteArray, w: Int, r: Region, pag
             if (ys[l] >= r.y1 - 3) outer++
             if (outer > 2) continue
             val left = sideScore(edges, w, r, true, xs[i], ys[k], ys[l]); val right = sideScore(edges, w, r, true, xs[j], ys[k], ys[l])
-            if (left < p.insetScore || right < p.insetScore) continue
+            if (left < need || right < need) continue
             val top = sideScore(edges, w, r, false, ys[k], xs[i], xs[j]); val bottom = sideScore(edges, w, r, false, ys[l], xs[i], xs[j])
-            if (top < p.insetScore || bottom < p.insetScore) continue
+            if (top < need || bottom < need) continue
             val rank = left + right + top + bottom + p.insetSizeWeight * area / pageArea
             if (rank <= bestRank + 1e-9) continue
             var own = 0
@@ -187,9 +187,10 @@ private fun tighten(labels: IntArray, w: Int, r: Region): Boolean {
 }
 
 /** Split one region. Pixels get new ids in `labels`; returns the parts. */
-fun splitByLines(labels: IntArray, edges: ByteArray, w: Int, h: Int, start: Region, nextId: () -> Int, p: Params): List<Region> {
+fun splitByLines(labels: IntArray, edges: ByteArray, gr: Gradient, w: Int, h: Int, start: Region, nextId: () -> Int, p: Params): List<Region> {
     val long = max(w, h)
     val minSide = jsRound(p.minCutSide * long); val minInset = jsRound(p.minInsetSide * long)
+    val minRun = max(8, jsRound(p.lineRunFraction * long))
     val done = ArrayList<Region>()
     val work = arrayListOf(start)
     var steps = 0
@@ -211,11 +212,21 @@ fun splitByLines(labels: IntArray, edges: ByteArray, w: Int, h: Int, start: Regi
             work.add(r.copy()); work.add(r.copy(id))
             continue
         }
-        val ins = if (share >= p.minInsetRegion) bestInset(labels, edges, w, r, w * h, minInset, p) else null
+        val ins = if (share >= p.minInsetRegion) bestInset(labels, edges, w, r, w * h, minInset, if (page) p.insetScorePage else p.insetScore, p) else null
         if (ins != null) {
             val id = nextId()
             for (y in ins.y0..ins.y1) for (x in ins.x0..ins.x1) if (labels[y * w + x] == r.id) labels[y * w + x] = id
             work.add(r.copy()); work.add(ins.copy(id))
+            continue
+        }
+        val tilt = if (share >= p.minTiltRegion) bestTilt(
+            labels, edges, gr, r, minSide, minRun, if (page) p.tiltScorePage else if (share >= p.largeRegion) p.tiltScore else p.tiltScoreSmall,
+            if (page) p.tiltMinSupportPage else p.tiltMinSupport, max(p.minTiltPart, (if (page) 0.0 else p.minTiltShare) * share) * w * h, p,
+        ) else null
+        if (tilt != null) {
+            val id = nextId()
+            for (y in r.y0..r.y1) for (x in r.x0..r.x1) if (labels[y * w + x] == r.id && tilt.beyond(x, y)) labels[y * w + x] = id
+            work.add(r.copy(tilted = true)); work.add(r.copy(id, true))
             continue
         }
         done.add(r)
