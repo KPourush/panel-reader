@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -19,7 +18,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -60,6 +58,7 @@ fun SeriesScreen(app: App, seriesId: String, onBack: () -> Unit, onRead: (String
     var confirm by remember { mutableStateOf<Comic?>(null) }
     var showHidden by remember { mutableStateOf(false) }
     val cont = continueVolume(vols)
+    fun startOver(id: String) { scope.launch { app.dao.markUnread(id); onRead(id) } }
 
     Scaffold(topBar = { TopAppBar(title = { Text(s?.title ?: "", maxLines = 1, overflow = TextOverflow.Ellipsis) }, navigationIcon = { TextButton(onClick = onBack) { Text("‹ Back") } }) }) { pad ->
         LazyColumn(Modifier.fillMaxSize().padding(pad), contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -78,8 +77,8 @@ fun SeriesScreen(app: App, seriesId: String, onBack: () -> Unit, onRead: (String
                 }
             }
             if (cont != null) item {
-                Button(onClick = { onRead(cont.id) }, modifier = Modifier.fillMaxWidth()) {
-                    Text((if (cont.lastReadAt > 0 && !cont.finished()) "Continue " else "Start ") + cont.title)
+                Button(onClick = { if (cont.finished()) startOver(cont.id) else onRead(cont.id) }, modifier = Modifier.fillMaxWidth()) {
+                    Text((if (cont.finished()) "Read again: " else if (cont.lastReadAt > 0) "Continue " else "Start ") + cont.title)
                 }
             }
             s?.description?.let { d ->
@@ -100,24 +99,31 @@ fun SeriesScreen(app: App, seriesId: String, onBack: () -> Unit, onRead: (String
                     Column(Modifier.padding(start = 12.dp).weight(1f)) {
                         Text(v.title, fontWeight = FontWeight.SemiBold)
                         Text(if (v.hidden) "Removed · tap to add back" else progressText(v), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        if (v.lastReadAt > 0) LinearProgressIndicator(progress = { (v.page + 1f) / v.pageCount }, modifier = Modifier.fillMaxWidth().padding(top = 4.dp).height(3.dp))
+                        if (v.lastReadAt > 0) ProgressLine((v.page + 1f) / v.pageCount)
                     }
                 }
             }
             if (vols.any { it.hidden }) item {
                 TextButton(onClick = { showHidden = !showHidden }) { Text(if (showHidden) "Hide removed volumes" else "Show ${vols.count { it.hidden }} removed") }
             }
-            item { Text("Long-press a volume to remove it from the library. The file stays in your folder.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            item { Text("Long-press a volume to mark it read or unread, start it over, or remove it.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
     }
 
     confirm?.let { v ->
         AlertDialog(
             onDismissRequest = { confirm = null },
-            title = { Text("Remove ${v.title}?") },
-            text = { Text("It disappears from the library. The file stays in your comics folder, and you can add it back from this page.") },
-            confirmButton = { TextButton(onClick = { scope.launch { app.dao.hide(v.id, true) }; confirm = null }) { Text("Remove") } },
-            dismissButton = { TextButton(onClick = { confirm = null }) { Text("Cancel") } },
+            title = { Text(v.title) },
+            text = {
+                Column {
+                    if (v.lastReadAt > 0) TextButton(onClick = { confirm = null; startOver(v.id) }) { Text("Read from the start") }
+                    if (!v.finished()) TextButton(onClick = { confirm = null; scope.launch { app.dao.markRead(v.id, System.currentTimeMillis()) } }) { Text("Mark as read") }
+                    if (v.lastReadAt > 0) TextButton(onClick = { confirm = null; scope.launch { app.dao.markUnread(v.id) } }) { Text("Mark as unread") }
+                    TextButton(onClick = { confirm = null; scope.launch { app.dao.hide(v.id, true) } }) { Text("Remove from library", color = MaterialTheme.colorScheme.error) }
+                    Text("Removing keeps the file in your folder, and you can add it back from this page.", fontSize = 12.sp, modifier = Modifier.padding(start = 12.dp))
+                }
+            },
+            confirmButton = { TextButton(onClick = { confirm = null }) { Text("Cancel") } },
         )
     }
 }

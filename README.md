@@ -93,7 +93,7 @@ The app keeps access to that folder for good: no reconnecting, and new volumes s
 
 Updates install over the old version and keep your progress and panel fixes. Only the early debug builds (`panel-reader-debug-apk`) have to be uninstalled first, which clears their progress.
 
-**Controls:** tap right / left for the next / previous panel, double-tap for the full page, long-press to fix panels, tap the middle for the page slider and settings. The volume keys also turn panels.
+**Controls:** tap right / left (or swipe) for the next / previous panel, pinch to zoom, double-tap for the full page, long-press to fix panels, tap the middle for the page slider and settings. The volume keys also turn panels.
 
 ### Web app
 

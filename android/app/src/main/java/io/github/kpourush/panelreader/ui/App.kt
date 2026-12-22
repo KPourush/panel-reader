@@ -1,6 +1,13 @@
 package io.github.kpourush.panelreader.ui
 
 import android.content.Context
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import io.github.kpourush.panelreader.data.AppDb
 import io.github.kpourush.panelreader.data.Comic
 import io.github.kpourush.panelreader.data.Panels
@@ -29,6 +36,12 @@ fun continueVolume(vols: List<Comic>): Comic? {
     val i = sorted.indexOf(last)
     return sorted.getOrNull(i + 1) ?: last
 }
+
+/** Thin reading-progress line under a cover or volume. */
+@Composable
+fun ProgressLine(value: Float) = LinearProgressIndicator(
+    progress = { value }, modifier = Modifier.fillMaxWidth().padding(top = 4.dp).height(3.dp), gapSize = 0.dp, drawStopIndicator = {},
+)
 
 fun progressText(c: Comic): String = when {
     c.lastReadAt == 0L -> "${c.pageCount} pages"

@@ -21,6 +21,7 @@ import io.github.kpourush.panelreader.archive.stripExt
 import org.json.JSONObject
 import java.io.File
 import java.io.FileInputStream
+import java.io.IOException
 import java.security.MessageDigest
 
 class ScanResult(val added: Int, val updated: Int, val unchanged: Int, val removed: Int, val errors: List<String>)
@@ -43,7 +44,8 @@ class Scanner(private val ctx: Context) {
             DocumentsContract.Document.COLUMN_LAST_MODIFIED,
         )
         val out = ArrayList<Doc>()
-        ctx.contentResolver.query(uri, cols, null, null, null)?.use { c ->
+        val cursor = ctx.contentResolver.query(uri, cols, null, null, null) ?: throw IOException("the folder can't be listed right now")
+        cursor.use { c ->
             while (c.moveToNext()) {
                 val name = c.getString(1) ?: continue
                 if (name.startsWith(".")) continue
@@ -78,7 +80,10 @@ class Scanner(private val ctx: Context) {
                 val label = "${series.title} · $title"
                 seen.add(f.id)
                 val old = known[f.id]
-                if (old != null && old.size == f.size && old.mtime == f.mtime) { unchanged++; continue }
+                if (old != null && old.size == f.size && old.mtime == f.mtime) {
+                    if (old.missing) { dao.missing(old.id, false); added++ } else unchanged++
+                    continue
+                }
                 progress(label)
                 try {
                     val uri = DocumentsContract.buildDocumentUriUsingTree(tree, f.id)
@@ -109,20 +114,21 @@ class Scanner(private val ctx: Context) {
                         format = format, pages = pagesToJson(pages), pageCount = pages.size,
                     )
                     if (old != null) {
-                        comic = comic.copy(page = minOf(old.page, pages.size - 1), panel = old.panel, rtl = old.rtl, lastReadAt = old.lastReadAt, addedAt = old.addedAt, hidden = old.hidden)
+                        comic = comic.copy(page = minOf(old.page, pages.size - 1), panel = old.panel, rtl = old.rtl, fullPage = old.fullPage, lastReadAt = old.lastReadAt, addedAt = old.addedAt, hidden = old.hidden)
                         dao.clearDetections(old.id)
                     }
                     comic = comic.copy(cover = runCatching { makeCover(comic) }.getOrNull())
                     dao.put(comic)
+                    old?.cover?.let { if (it != comic.cover) File(it).delete() }
                     if (old == null) added++ else updated++
                 } catch (e: Exception) {
                     errors.add("$label: ${e.message ?: e.javaClass.simpleName}")
                 }
             }
         }
-        // Volumes whose files are gone: drop them from the library (their files are not touched).
+        // Volumes whose files are gone leave the shelf but keep their progress and fixes in case they return.
         var removed = 0
-        for (c in known.values) if (c.id !in seen) { dao.deleteComic(c.id); removed++ }
+        for (c in known.values) if (c.id !in seen && !c.missing) { dao.missing(c.id, true); removed++ }
         return ScanResult(added, updated, unchanged, removed, errors)
     }
 

@@ -4,12 +4,18 @@ import android.view.WindowManager
 import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateCentroid
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -44,12 +50,15 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.lerp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.input.key.Key
@@ -65,6 +74,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.util.lerp
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -83,26 +93,65 @@ import kotlinx.coroutines.withContext
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.pow
+import kotlin.math.roundToInt
 
 private class PageView(val page: Int, val image: ImageBitmap, val panels: PagePanels)
 
-class Fit(val s: Float, val tx: Float, val ty: Float)
+/** How dark everything outside the current panel is. */
+private const val DIM = 0.96f
+private const val MOVE_MS = 650
+private const val PAGE_FADE_MS = 350
+private val Glide = CubicBezierEasing(0.45f, 0f, 0.15f, 1f)
 
-/** Scale and offset that fit rect r (normalised) of a W x H image into a vw x vh viewport with a margin. */
-fun fitTransform(r: QBox, W: Int, H: Int, vw: Float, vh: Float, margin: Float): Fit {
+/** What the reader looks at: scale, the page point (px) in the middle of the screen, the lit quad (normalised) and the dimming around it. */
+private data class Camera(val s: Float, val cx: Float, val cy: Float, val quad: List<Offset>, val dim: Float)
+
+private val WHOLE = listOf(Offset(0f, 0f), Offset(1f, 0f), Offset(1f, 1f), Offset(0f, 1f))
+
+private fun between(a: Camera, b: Camera, t: Float) = Camera(
+    a.s * (b.s / a.s).pow(t), lerp(a.cx, b.cx, t), lerp(a.cy, b.cy, t),
+    a.quad.zip(b.quad) { p, q -> lerp(p, q, t) }, lerp(a.dim, b.dim, t),
+)
+
+/** Camera that fits rect r (normalised) of a W x H image into a vw x vh viewport with a margin. */
+private fun fit(r: QBox, W: Int, H: Int, vw: Float, vh: Float, margin: Float, quad: List<Offset>, dim: Float): Camera {
     val rw = max(1e-6, (r.x1 - r.x0) * W).toFloat(); val rh = max(1e-6, (r.y1 - r.y0) * H).toFloat()
-    val s = min((vw - 2 * margin) / rw, (vh - 2 * margin) / rh)
-    val cx = ((r.x0 + r.x1) / 2 * W).toFloat(); val cy = ((r.y0 + r.y1) / 2 * H).toFloat()
-    return Fit(s, vw / 2 - s * cx, vh / 2 - s * cy)
+    return Camera(min((vw - 2 * margin) / rw, (vh - 2 * margin) / rh), ((r.x0 + r.x1) / 2 * W).toFloat(), ((r.y0 + r.y1) / 2 * H).toFloat(), quad, dim)
 }
 
+private fun DrawScope.drawPage(v: PageView, cam: Camera, zoom: Float, pan: Offset) {
+    val s = cam.s * zoom
+    val tx = (size.width / 2 - cam.s * cam.cx) * zoom + pan.x
+    val ty = (size.height / 2 - cam.s * cam.cy) * zoom + pan.y
+    translate(tx, ty) {
+        scale(s, s, pivot = Offset.Zero) {
+            drawImage(v.image, dstOffset = IntOffset.Zero, dstSize = IntSize(v.image.width, v.image.height), filterQuality = FilterQuality.High)
+        }
+    }
+    if (cam.dim <= 0f) return
+    val path = Path().apply {
+        fillType = PathFillType.EvenOdd
+        addRect(Rect(0f, 0f, size.width, size.height))
+        cam.quad.forEachIndexed { i, p ->
+            val x = tx + s * p.x * v.image.width
+            val y = ty + s * p.y * v.image.height
+            if (i == 0) moveTo(x, y) else lineTo(x, y)
+        }
+        close()
+    }
+    drawPath(path, Color.Black.copy(alpha = cam.dim))
+}
+
+private fun count(p: PagePanels) = if (p.quads.size == 1) "1 panel" else "${p.quads.size} panels"
+
 private fun kindLabel(p: PagePanels): String = when {
-    p.source == Source.OVERRIDE -> "${p.quads.size} panels (edited)"
+    p.source == Source.OVERRIDE -> count(p) + " (edited)"
     p.source == Source.FAILED -> "Detection failed: ${p.error}. Showing the full page."
     p.kind == PageKind.NO_GUTTER -> "No clear gutter found: whole page is one panel."
     p.kind == PageKind.SPLASH -> "Splash page: one panel."
     p.kind == PageKind.EMPTY -> "No panels found: whole page is one panel."
-    else -> "${p.quads.size} panels detected"
+    else -> count(p) + " detected"
 }
 
 @Composable
@@ -121,6 +170,12 @@ fun ReaderScreen(app: App, comicId: String, onBack: () -> Unit, onOpen: (String)
     var error by remember { mutableStateOf<String?>(null) }
     var endArmed by remember(comicId) { mutableStateOf(false) }
     var seriesTitle by remember { mutableStateOf("") }
+    /** Page that could not be shown; next/previous step over it. */
+    var bad by remember(comicId) { mutableStateOf<Int?>(null) }
+    // Pinch zoom on top of the fitted view: screen = zoom * fitted + pan.
+    var zoom by remember { mutableFloatStateOf(1f) }
+    var pan by remember { mutableStateOf(Offset.Zero) }
+    var settle by remember { mutableIntStateOf(0) }
     var gen by remember { mutableIntStateOf(0) }
     var viewport by remember { mutableStateOf(IntSize.Zero) }
 
@@ -162,10 +217,10 @@ fun ReaderScreen(app: App, comicId: String, onBack: () -> Unit, onOpen: (String)
                 cache[p] = img
                 view = PageView(p, img, pp)
                 panel = if (want < 0) pp.quads.size - 1 else want.coerceIn(0, max(0, pp.quads.size - 1))
-                error = null
+                error = null; bad = null
                 prefetch(p + 1)
             } catch (e: Exception) {
-                if (g == gen) error = e.message ?: e.javaClass.simpleName
+                if (g == gen) { view = null; bad = p; error = "Page ${p + 1} can't be shown: ${e.message ?: e.javaClass.simpleName}" }
             }
         }
     }
@@ -215,7 +270,9 @@ fun ReaderScreen(app: App, comicId: String, onBack: () -> Unit, onOpen: (String)
     }
 
     fun next() {
-        val c = comic ?: return; val v = view ?: return
+        val c = comic ?: return
+        bad?.let { if (it < c.pageCount - 1) load(it + 1, 0) else atEnd(); return }
+        val v = view ?: return
         val n = v.panels.quads.size
         val atLast = v.page == c.pageCount - 1 && (fullPage || panel >= n - 1)
         if (!atLast) endArmed = false
@@ -224,8 +281,9 @@ fun ReaderScreen(app: App, comicId: String, onBack: () -> Unit, onOpen: (String)
     }
 
     fun prev() {
-        val v = view ?: return
         endArmed = false
+        bad?.let { if (it > 0) load(it - 1, if (fullPage) 0 else -1); return }
+        val v = view ?: return
         if (!fullPage && panel > 0) { panel--; return }
         if (v.page > 0) load(v.page - 1, if (fullPage) 0 else -1) else flash("First page")
     }
@@ -241,32 +299,63 @@ fun ReaderScreen(app: App, comicId: String, onBack: () -> Unit, onOpen: (String)
         }
         fun fwd() = next()
         fun back() = prev()
-        fun toggle() { fullPage = !fullPage }
-        fun edit() { chrome = false; editing = true }
+        fun toggle() { if (zoom > 1f) settle++ else fullPage = !fullPage }
+        fun move(centroid: Offset, by: Offset, factor: Float) {
+            if (view == null) return
+            val z = (zoom * factor).coerceIn(1f, 6f)
+            val p = centroid + by - (centroid - pan) * (z / zoom)
+            zoom = z
+            pan = Offset(p.x.coerceIn(-(z - 1) * viewport.width, 0f), p.y.coerceIn(-(z - 1) * viewport.height, 0f))
+        }
+        fun edit() { if (view != null) { chrome = false; editing = true } }
     })
 
-    // Animated zoom/pan to the current panel (or the whole page).
-    val sA = remember { Animatable(1f) }
-    val txA = remember { Animatable(0f) }
-    val tyA = remember { Animatable(0f) }
-    var shownPage by remember(comicId) { mutableIntStateOf(-1) }
+    // One camera move per step: position, zoom and the lit area glide together. New pages fade in.
+    // Drawing uses `shown` and the camera only, so nothing is ever drawn with a stale position.
+    var shown by remember(comicId) { mutableStateOf<PageView?>(null) }
+    var leaving by remember(comicId) { mutableStateOf<Pair<PageView, Camera>?>(null) }
+    var from by remember(comicId) { mutableStateOf<Camera?>(null) }
+    var to by remember(comicId) { mutableStateOf<Camera?>(null) }
+    val t = remember(comicId) { Animatable(1f) }
+    val fade = remember(comicId) { Animatable(1f) }
     val margin = with(density) { 10.dp.toPx() }
     val v0 = view
     val target = if (v0 == null || viewport == IntSize.Zero) null else {
-        val r = if (fullPage || v0.panels.quads.isEmpty()) QBox(0.0, 0.0, 1.0, 1.0) else quadBounds(v0.panels.quads[panel.coerceIn(0, v0.panels.quads.size - 1)])
-        fitTransform(r, v0.image.width, v0.image.height, viewport.width.toFloat(), viewport.height.toFloat(), margin)
+        val qs = v0.panels.quads
+        val q = if (fullPage || qs.isEmpty()) null else qs[panel.coerceIn(0, qs.size - 1)]
+        val lit = q?.takeIf { it.size == 4 && qs.size > 1 }?.map { Offset(it.x.toFloat(), it.y.toFloat()) }
+        fit(
+            if (q == null) QBox(0.0, 0.0, 1.0, 1.0) else quadBounds(q), v0.image.width, v0.image.height,
+            viewport.width.toFloat(), viewport.height.toFloat(), margin, lit ?: WHOLE, if (lit == null) 0f else DIM,
+        )
     }
-    LaunchedEffect(target?.s, target?.tx, target?.ty) {
-        val t = target ?: return@LaunchedEffect
-        val page = view?.page ?: return@LaunchedEffect
-        if (page != shownPage) {
-            sA.snapTo(t.s); txA.snapTo(t.tx); tyA.snapTo(t.ty); shownPage = page
-        } else {
-            val spec = tween<Float>(320)
-            launch { sA.animateTo(t.s, spec) }
-            launch { txA.animateTo(t.tx, spec) }
-            launch { tyA.animateTo(t.ty, spec) }
+    LaunchedEffect(target, v0, settle) {
+        val goal = target ?: return@LaunchedEffect
+        val a = from; val b = to; val old = shown
+        // Where the camera is right now, with any pinch zoom folded in.
+        val now = if (a == null || b == null) goal else between(a, b, t.value).let { c ->
+            val s = c.s * zoom
+            c.copy(
+                s = s,
+                cx = c.cx + (viewport.width / 2f * (1 - zoom) - pan.x) / s,
+                cy = c.cy + (viewport.height / 2f * (1 - zoom) - pan.y) / s,
+            )
         }
+        zoom = 1f; pan = Offset.Zero
+        if (old == null || old.page != v0?.page) {
+            t.snapTo(1f); fade.snapTo(0f)
+            leaving = old?.let { it to now }
+            from = goal; to = goal; shown = v0
+        } else {
+            t.snapTo(0f)
+            from = now; to = goal; shown = v0
+            t.animateTo(1f, tween(MOVE_MS, easing = Glide))
+        }
+    }
+    LaunchedEffect(shown?.page) {
+        if (shown == null) return@LaunchedEffect
+        fade.animateTo(1f, tween(PAGE_FADE_MS))
+        leaving = null
     }
 
     val focus = remember { FocusRequester() }
@@ -304,34 +393,50 @@ fun ReaderScreen(app: App, comicId: String, onBack: () -> Unit, onOpen: (String)
                     onDoubleTap = { actions.toggle() },
                     onLongPress = { actions.edit() },
                 )
+            }.pointerInput(Unit) {
+                // Pinch to zoom, drag while zoomed, swipe to turn. Runs before the tap detector and
+                // consumes what it uses, so a pinch or drag never also counts as a tap.
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false)
+                    var used = false; var pinched = false; var moved = Offset.Zero
+                    while (true) {
+                        val e = awaitPointerEvent()
+                        val fingers = e.changes.count { it.pressed }
+                        val by = e.calculatePan()
+                        moved += by
+                        if (fingers >= 2) {
+                            used = true; pinched = true
+                            actions.move(e.calculateCentroid(useCurrent = false), by, e.calculateZoom())
+                        } else if (used || moved.getDistance() > viewConfiguration.touchSlop) {
+                            used = true
+                            if (zoom > 1f && fingers == 1) actions.move(e.calculateCentroid(useCurrent = false), by, 1f)
+                        }
+                        if (used) e.changes.forEach { it.consume() }
+                        if (fingers == 0) break
+                    }
+                    if (!pinched && zoom == 1f && abs(moved.x) > 48.dp.toPx() && abs(moved.x) > 1.5f * abs(moved.y)) {
+                        actions.tap(if (moved.x < 0) viewport.width.toFloat() else 0f)
+                    }
+                }
             },
         ) {
-            if (v == null) return@Canvas
-            translate(txA.value, tyA.value) {
-                scale(sA.value, sA.value, pivot = Offset.Zero) {
-                    drawImage(v.image, dstOffset = IntOffset.Zero, dstSize = IntSize(v.image.width, v.image.height), filterQuality = FilterQuality.High)
-                }
-            }
-            val qs = v.panels.quads
-            if (!fullPage && qs.size > 1) {
-                val q = qs[panel.coerceIn(0, qs.size - 1)]
-                val path = Path().apply {
-                    fillType = PathFillType.EvenOdd
-                    addRect(Rect(0f, 0f, size.width, size.height))
-                    q.forEachIndexed { i, p ->
-                        val x = txA.value + sA.value * (p.x * v.image.width).toFloat()
-                        val y = tyA.value + sA.value * (p.y * v.image.height).toFloat()
-                        if (i == 0) moveTo(x, y) else lineTo(x, y)
-                    }
-                    close()
-                }
-                drawPath(path, Color.Black.copy(alpha = 0.85f))
+            val page = shown; val a = from; val b = to
+            if (v == null || page == null || a == null || b == null) return@Canvas
+            leaving?.let { (p, c) -> drawPage(p, c, 1f, Offset.Zero) }
+            val cam = between(a, b, t.value)
+            if (fade.value >= 1f) drawPage(page, cam, zoom, pan) else {
+                val all = Rect(Offset.Zero, size)
+                drawContext.canvas.saveLayer(all, Paint().apply { alpha = fade.value })
+                drawRect(Color.Black)
+                drawPage(page, cam, zoom, pan)
+                drawContext.canvas.restore()
             }
         }
         if (v == null && error == null) CircularProgressIndicator(Modifier.align(Alignment.Center))
         error?.let {
             Column(Modifier.align(Alignment.Center).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(it, color = Color.White, fontSize = 15.sp)
+                if (bad != null && (comic?.pageCount ?: 0) > 1) Text("Tap the sides to go to another page.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
                 TextButton(onClick = onBack) { Text("Back to library") }
             }
         }
@@ -357,11 +462,12 @@ fun ReaderScreen(app: App, comicId: String, onBack: () -> Unit, onOpen: (String)
             if (c == null || v == null) return@AnimatedVisibility
             var slide by remember(v.page) { mutableFloatStateOf(v.page.toFloat()) }
             Column(Modifier.fillMaxWidth().background(Color(0xD0101010)).navigationBarsPadding().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(kindLabel(v.panels), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+                val at = slide.roundToInt()
+                Text(if (at == v.page) kindLabel(v.panels) else "Go to page ${at + 1}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
                 if (c.pageCount > 1) Slider(
                     value = slide, valueRange = 0f..(c.pageCount - 1).toFloat(),
                     onValueChange = { slide = it },
-                    onValueChangeFinished = { endArmed = false; load(slide.toInt(), 0) },
+                    onValueChangeFinished = { endArmed = false; load(slide.roundToInt(), 0) },
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = {

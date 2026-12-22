@@ -42,7 +42,6 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import io.github.kpourush.panelreader.detect.Box as QBox
 import io.github.kpourush.panelreader.detect.Pt
 import io.github.kpourush.panelreader.detect.Quad
 import io.github.kpourush.panelreader.detect.insideQuad
@@ -53,6 +52,14 @@ import io.github.kpourush.panelreader.detect.rectQuad
 private val COLORS = listOf(Color(0xFFFF5A5A), Color(0xFF3DDC84), Color(0xFF4DA3FF), Color(0xFFFFB020), Color(0xFFC77DFF), Color(0xFF2EE6D6))
 
 private enum class Mode { SELECT, MERGE, ORDER }
+
+private class Fit(val s: Float, val tx: Float, val ty: Float)
+
+/** Scale and offset that show the whole W x H page centred in a vw x vh area with a margin. */
+private fun fitPage(W: Int, H: Int, vw: Float, vh: Float, margin: Float): Fit {
+    val s = minOf((vw - 2 * margin) / W, (vh - 2 * margin) / H)
+    return Fit(s, (vw - s * W) / 2, (vh - s * H) / 2)
+}
 
 /** Edit mode: numbered 4-corner panels over the full page. Drag corners; add, delete, merge, reorder. */
 @Composable
@@ -65,7 +72,7 @@ fun Editor(image: ImageBitmap, initial: List<Quad>, onCancel: () -> Unit, onSave
     var area by remember { mutableStateOf(IntSize.Zero) }
     val measurer = rememberTextMeasurer()
 
-    val fit = if (area == IntSize.Zero) null else fitTransform(QBox(0.0, 0.0, 1.0, 1.0), image.width, image.height, area.width.toFloat(), area.height.toFloat(), with(density) { 12.dp.toPx() })
+    val fit = if (area == IntSize.Zero) null else fitPage(image.width, image.height, area.width.toFloat(), area.height.toFloat(), with(density) { 12.dp.toPx() })
     fun toScreen(p: Pt): Offset = fit!!.let { Offset(it.tx + it.s * (p.x * image.width).toFloat(), it.ty + it.s * (p.y * image.height).toFloat()) }
     fun toPage(o: Offset): Pt = fit!!.let { Pt(((o.x - it.tx) / it.s / image.width).toDouble(), ((o.y - it.ty) / it.s / image.height).toDouble()) }
 

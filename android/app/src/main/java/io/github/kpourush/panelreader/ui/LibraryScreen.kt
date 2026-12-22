@@ -27,7 +27,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -162,10 +161,10 @@ fun LibraryScreen(app: App, onSeries: (String) -> Unit, onRead: (String) -> Unit
                     error?.let { Notice(it, isError = true) { error = null } }
                     result?.let { r ->
                         val head = listOfNotNull(
-                            "Added ${r.added}",
+                            r.added.takeIf { it > 0 }?.let { "Added $it" },
                             r.updated.takeIf { it > 0 }?.let { "updated $it" },
                             r.removed.takeIf { it > 0 }?.let { "$it gone from the folder" },
-                        ).joinToString(", ") + "."
+                        ).joinToString(", ").ifEmpty { "Nothing new in the folder" }.replaceFirstChar { it.uppercase() } + "."
                         Notice((listOf(head) + r.errors).joinToString("\n"), isError = r.errors.isNotEmpty()) { result = null }
                     }
                     reading?.let { c ->
@@ -220,7 +219,7 @@ private fun SeriesCard(s: Shelf, onClick: () -> Unit) {
                 modifier = Modifier.align(Alignment.TopEnd).padding(6.dp).background(Accent, RoundedCornerShape(10.dp)).padding(horizontal = 7.dp, vertical = 1.dp),
             )
         }
-        if (done > 0) LinearProgressIndicator(progress = { done.toFloat() / pages }, modifier = Modifier.fillMaxWidth().padding(top = 4.dp).height(3.dp))
+        if (done > 0) ProgressLine(done.toFloat() / pages)
         Spacer(Modifier.height(4.dp))
         Text(s.series.title, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis, fontSize = 14.sp, lineHeight = 18.sp)
         Text(if (read > 0) "$read of $total read" else if (total == 1) "1 volume" else "$total volumes", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)

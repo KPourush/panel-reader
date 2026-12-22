@@ -1,6 +1,7 @@
 package io.github.kpourush.panelreader.data
 
 import android.content.Context
+import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Entity
@@ -10,6 +11,8 @@ import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 
 /** A series = one sub-folder of the linked comics folder (Mihon local-source layout). */
@@ -51,6 +54,8 @@ data class Comic(
     val cover: String? = null,
     /** Removed from the library by the user; the file stays and rescans keep it hidden. */
     val hidden: Boolean = false,
+    /** The file is not in the folder right now. The row stays so progress survives if it comes back. */
+    @ColumnInfo(defaultValue = "0") val missing: Boolean = false,
 )
 
 @Entity(tableName = "detections", primaryKeys = ["comicId", "page"])
@@ -63,19 +68,20 @@ data class OverrideRow(val comicId: String, val page: Int, val quads: String)
 @Dao
 interface LibraryDao {
     @Query("SELECT * FROM series") fun seriesFlow(): Flow<List<Series>>
-    @Query("SELECT * FROM comics") fun comicsFlow(): Flow<List<Comic>>
+    @Query("SELECT * FROM comics WHERE missing = 0") fun comicsFlow(): Flow<List<Comic>>
     @Query("SELECT * FROM comics") suspend fun comics(): List<Comic>
     @Query("SELECT * FROM series WHERE id = :id") suspend fun series(id: String): Series?
     @Query("SELECT * FROM comics WHERE id = :id") suspend fun comic(id: String): Comic?
-    @Query("SELECT * FROM comics WHERE seriesId = :seriesId") suspend fun volumes(seriesId: String): List<Comic>
+    @Query("SELECT * FROM comics WHERE seriesId = :seriesId AND missing = 0") suspend fun volumes(seriesId: String): List<Comic>
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun put(s: Series)
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun put(c: Comic)
     @Query("UPDATE comics SET page = :page, panel = :panel, fullPage = :fullPage, lastReadAt = :at WHERE id = :id")
     suspend fun progress(id: String, page: Int, panel: Int, fullPage: Boolean, at: Long)
     @Query("UPDATE comics SET rtl = :rtl WHERE id = :id") suspend fun direction(id: String, rtl: Boolean?)
     @Query("UPDATE comics SET hidden = :hidden WHERE id = :id") suspend fun hide(id: String, hidden: Boolean)
-    @Query("DELETE FROM comics WHERE id = :id") suspend fun deleteComic(id: String)
-    @Query("DELETE FROM series WHERE id = :id") suspend fun deleteSeries(id: String)
+    @Query("UPDATE comics SET missing = :missing WHERE id = :id") suspend fun missing(id: String, missing: Boolean)
+    @Query("UPDATE comics SET page = pageCount - 1, panel = 0, lastReadAt = :at WHERE id = :id") suspend fun markRead(id: String, at: Long)
+    @Query("UPDATE comics SET page = 0, panel = 0, lastReadAt = 0 WHERE id = :id") suspend fun markUnread(id: String)
 
     @Query("SELECT * FROM detections WHERE comicId = :comicId AND page = :page") suspend fun detection(comicId: String, page: Int): DetectionRow?
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun put(d: DetectionRow)
@@ -86,14 +92,18 @@ interface LibraryDao {
     @Query("DELETE FROM overrides WHERE comicId = :comicId") suspend fun clearOverrides(comicId: String)
 }
 
-@Database(entities = [Series::class, Comic::class, DetectionRow::class, OverrideRow::class], version = 1, exportSchema = false)
+@Database(entities = [Series::class, Comic::class, DetectionRow::class, OverrideRow::class], version = 2, exportSchema = false)
 abstract class AppDb : RoomDatabase() {
     abstract fun dao(): LibraryDao
 
     companion object {
+        private val addMissing = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) = db.execSQL("ALTER TABLE comics ADD COLUMN missing INTEGER NOT NULL DEFAULT 0")
+        }
+
         @Volatile private var db: AppDb? = null
         fun get(ctx: Context): AppDb = db ?: synchronized(this) {
-            db ?: Room.databaseBuilder(ctx.applicationContext, AppDb::class.java, "panel-reader.db").build().also { db = it }
+            db ?: Room.databaseBuilder(ctx.applicationContext, AppDb::class.java, "panel-reader.db").addMigrations(addMissing).build().also { db = it }
         }
     }
 }
