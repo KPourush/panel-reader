@@ -16,6 +16,8 @@ Android app or web app. No account, no uploads, nothing leaves your phone.
 ![Formats](https://img.shields.io/badge/formats-CBZ%20%C2%B7%20CBR-ffb020?style=flat-square)
 ![Offline](https://img.shields.io/badge/no%20account-offline-5a0fc8?style=flat-square)
 
+<a href="https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/KPourush/panel-reader"><img src="https://raw.githubusercontent.com/ImranR98/Obtainium/main/assets/graphics/badge_obtainium.png" height="56" alt="Get it on Obtainium"></a>
+
 **[Get the Android app](#android-app-recommended)** &nbsp;·&nbsp; **[Open the web app](https://kpourush.github.io/panel-reader/)**
 
 [Install](#install) · [Highlights](#highlights) · [How panels are found](#how-panels-are-found) · [Known limits](#known-limits) · [Development](#development)
@@ -83,7 +85,7 @@ On a phone, a full comic page is too small to read. Zooming and panning by hand 
 ### Android app (recommended)
 
 1. Install it one of two ways:
-   - **With updates:** in [Obtainium](https://github.com/ImranR98/Obtainium), tap **Add app** and paste `https://github.com/KPourush/panel-reader`.
+   - **With updates:** in [Obtainium](https://github.com/ImranR98/Obtainium), use the badge above, or tap **Add app** and paste `https://github.com/KPourush/panel-reader`.
    - **By hand:** download the APK from the [latest release](https://github.com/KPourush/panel-reader/releases/latest) and open it.
 2. Tap **Link comics folder** and pick your comics folder.
 
